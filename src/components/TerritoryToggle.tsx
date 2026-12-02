@@ -19,6 +19,7 @@ export function TerritoryToggle({ mode, territory, onTerritoryChange, disabled =
       }}
     >
       <button
+        aria-pressed={territory === 'grandGeneve'}
         onClick={() => !disabled && onTerritoryChange('grandGeneve')}
         disabled={disabled}
         className={`atlas-segment-button px-4 py-2 flex items-center gap-2 transition-all text-xs ${
@@ -36,6 +37,7 @@ export function TerritoryToggle({ mode, territory, onTerritoryChange, disabled =
       </button>
       <div className="w-px" style={{ backgroundColor: theme.accentBorder }} />
       <button
+        aria-pressed={territory === 'cantonGeneve'}
         onClick={() => !disabled && onTerritoryChange('cantonGeneve')}
         disabled={disabled}
         className={`atlas-segment-button px-4 py-2 flex items-center gap-2 transition-all text-xs ${

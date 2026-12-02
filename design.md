@@ -1,313 +1,117 @@
-# Design de l'application
+# Design et comportement de l'application
 
-Document établi à partir du code de l'application, principalement `src/App.tsx`, `src/components/Map.tsx`, `src/config/modes.ts`, `src/components/AttributePanel.tsx`, `src/components/ModeToggle.tsx`, `src/components/ScaleToggle.tsx`, `src/components/TerritoryToggle.tsx`, `src/colors.ts` et `src/index.css`.
+Ce document décrit le code courant. La finalité du produit est dans [PRODUCT.md](PRODUCT.md), les règles de données dans le [guide des catalogues](catalogs/README.md) et la publication dans le [guide de déploiement](docs/DEPLOYMENT.md).
 
-## Objet
+## Organisation de l'écran
 
-L'application est un atlas cartographique de mobilité active. Elle permet de lire deux indices territoriaux, la marchabilité et la cyclabilité, à plusieurs échelles spatiales et sur deux périmètres d'analyse.
+La carte MapLibre occupe l'écran. L'en-tête regroupe le logo Située, le titre Mobilité Active, les choix d'indice, de lecture, de territoire et d'échelle, la pastille Score et les informations. Le panneau droit présente le statut de consultation, le radar, les classes, les attributs, la légende et la distribution. Les commandes cartographiques sont placées en bas à gauche.
 
-L'interface est pensée comme un outil de diagnostic cartographique plutôt que comme une page de présentation. La carte occupe tout l'écran. Les contrôles sont superposés à la carte, avec un en-tête fixe, un panneau analytique latéral et une barre de navigation cartographique.
+`src/components/AppHeader.tsx` et son CSS définissent une grille de contrôles, sur une ligne d'environ 76 px de haut sur grand écran. Les lectures sont intégrées à cette grille et ne forment plus une ligne isolée. Sur les écrans étroits, les groupes se répartissent sur plusieurs lignes ; certains libellés deviennent des icônes ou des abréviations. Le territoire et le score restent consultables sur mobile. Les angles des groupes et de la pastille sont arrondis de 6 px.
 
-## Structure générale
+Le logo conserve le lien permanent GitHub défini dans `AppHeader.tsx`, avec une copie locale identique en secours si le chargement distant échoue. Sa provenance est documentée dans [public/images/README.md](public/images/README.md). La hauteur réelle de l'en-tête est mesurée par `ResizeObserver` et transmise à `App.tsx` dans `--app-header-height`, plutôt que déduite d'une hauteur fixe par variante. Cette variable positionne le panneau et l'indicateur de chargement sous les contrôles.
 
-L'application est organisée autour de quatre zones.
+## Référence des attributs
 
-1. En-tête supérieur
+Les quatre fichiers `catalogs/<indice>/<territoire>/attributes.csv` définissent les classes, champs d'indice, champs d'attributs, libellés, descriptions de classes, couleurs, ordres et disponibilités. `src/config/catalogs.ts` charge ces tables et les vues vélo/GG de `catalogs/cyclability/AggloGG/map_views.json`. `getModeConfig(mode, territory)` compose le catalogue sélectionné avec les thèmes et les sources de `src/config/modes.ts`.
 
-   L'en-tête contient le logo Située, le titre `Mobilité Active`, les sélecteurs de mode, d'échelle et de territoire, le score global et le bouton d'information.
+Le panneau droit, le radar, la sélection cartographique et les classes de la fenêtre d'information suivent le catalogue du couple choisi. Les propriétés de chaque objet sont lues par leur champ exact. Une sélection d'attribut est identifiée par `Libellé de classe.champ` ; les points sont donc interdits dans ces deux éléments du CSV.
 
-2. Carte plein écran
+Les métadonnées documentaires supplémentaires sont conservées dans la configuration, mais ne sont pas toutes rendues dans le panneau et ne recalculent pas les indices. `available=false` conserve une ligne grisée, non sélectionnable. Les champs de ces lignes restent inclus dans la liste des champs examinés pour les statistiques si des valeurs sont présentes.
 
-   La carte MapLibre occupe toute la fenêtre. Elle porte les couches d'analyse, les fonds de carte, la frontière cantonale, les éventuels corridors vélo et les interactions de survol.
+## Indices et territoires
 
-3. Panneau analytique droit
+Les routes sont `/marchabilite` et `/cyclabilite`. Les liens avec hash sont pris en charge par une redirection dans l'application. Les identifiants internes sont `walkability`/`bikeability` et `grandGeneve`/`cantonGeneve` ; les dossiers vélo utilisent le nom `cyclability`.
 
-   Le panneau latéral affiche une vue radar, les classes d'attributs, les attributs détaillés, la légende, le mode de coloration et l'histogramme de distribution. Il est masqué sur mobile.
+Les thèmes sont jaune-beige pour la marche et verts pour le vélo. Les classes affichées, leurs couleurs et le champ d'indice sont ceux du catalogue choisi. Le changement d'indice remet le territoire sur Grand Genève et l'échelle sur Rue, et réinitialise les sélections et états analytiques. Au changement de territoire, les sélections qui n'existent plus ou ne sont plus disponibles dans le catalogue sont retirées.
 
-4. Contrôles de carte
+## Échelles
 
-   Les contrôles sont placés en bas à gauche : export, zoom, recentrage, perspective, labels, périmètre, corridors vélo, nord, fond de carte et échelle métrique.
+| Sélection | Identifiant | Support |
+| --- | --- | --- |
+| Rue | `segment` | Tronçons, avec une vue grille aux zooms éloignés lorsque cette source est configurée. |
+| Quartier | `carreau200` | Grille de 200 m. |
+| Secteur | `zoneTrafic` | Zones de trafic, secteurs infracommunaux ou GIREC selon le jeu. |
 
-## Modes d'analyse
+Hors vue Seuil atteint, la transition Rue/grille utilise un seuil principal de zoom 11. L'échelle sélectionnée et le support effectivement affiché peuvent donc différer. Les boutons des échelles sans source configurée sont désactivés ; l'existence d'une URL configurée ne prouve pas à elle seule que le fichier distant est disponible.
 
-Deux modes sont disponibles.
+## Scores et couleurs
 
-### Marchabilité
+La carte lit les propriétés des tuiles. Sans sélection de classe ou d'attribut, elle colore le champ de lecture choisi ou, sans sélecteur de lecture, `index_field`. Une classe sélectionnée utilise `class_field`, et un attribut sélectionné utilise `attribute_field`.
 
-Mode accessible par `#marchabilite` ou `/marchabilite`. Le thème visuel repose sur une dominante claire jaune-beige :
+Pour les lectures de scores, les palettes disponibles sont Rouge-vert, Bleu-jaune et Viridis. La marche démarre en Rouge-vert ; le vélo en Bleu-jaune. Le mode initial de classement est Quantile. Le mode Linéaire utilise les seuils fixes de `src/colors.ts` ; les quantiles utilisent `public/data/attribute_thresholds.json`, séparé par indice, territoire, échelle et champ. En l'absence d'une entrée de manifeste, un calcul de secours peut s'appuyer sur les objets chargés dans la carte et dépendre du cadrage.
 
-- fond de page : `#F7F0CC`
-- accent : `#D7A31B`
-- accent foncé : `#7A5A00`
-- accent clair : `#F6E6A4`
+Le code de couleur cartographique ne retourne pas automatiquement les valeurs selon `attribute_favorable`. La polarité du CSV est présentée par les pastilles vertes ou rouges du panneau ; les barres d'attributs sont grises. L'orientation des scores livrés doit être explicitement vérifiée lors d'une mise à jour.
 
-L'indice principal est lu dans le champ `walk_index`. Les classes d'analyse sont :
+## Panneau droit et survol
 
-- Commodité
-- Attractivité
-- Infrastructure
-- Sécurité
+Sans objet survolé ni épinglé, les valeurs du panneau sont présentées par un tiret et le radar reste vide. Sur grand écran, le statut et la vue d'ensemble restent au-dessus de la zone défilante des classes et de la légende. Les lignes de classes et d'attributs conservent des colonnes alignées pour les libellés, les barres et les scores. Les actions de cartographie et de dépliage sont distinctes. La question descriptive apparaît à l'ouverture directement sous le nom de classe, dans le même bloc visuel. Les attributs montrent leur libellé, leur barre et leur score, sans afficher le nom technique de la colonne. Une classe différente de la sélection reste lisible ; les attributs indisponibles conservent leur état grisé.
 
-### Cyclabilité
+La politique de restitution est définie par `score_policy` dans le catalogue :
 
-Mode accessible par `#cyclabilite` ou `/cyclabilite`. Le thème visuel repose sur une dominante verte :
+- `as_delivered`, activé pour vélo/GG : classes et attributs sont lus directement entre 0 et 1, sans nouvelle inversion ni normalisation. La pastille Score lit le champ de lecture sélectionné, ou `index_field` sans sélecteur, comme la carte. Une valeur absente, non numérique ou hors de cet intervalle reste manquante et s'affiche par un tiret ; elle n'est pas assimilée à zéro. Un profil incomplet ne dessine pas de polygone radar complet. Les valeurs cartographiques manquantes reçoivent une couleur sans données.
+- `legacy_minmax`, comportement des trois autres catalogues : le panneau applique une renormalisation min-max et borne les valeurs entre 0 et 1. Une valeur manquante devient zéro dans ce traitement. La pastille Score est la moyenne simple des classes affichées et peut différer du champ d'indice cartographié.
 
-- fond de page : `#E5EEE6`
-- accent : `#2E6A4A`
-- accent foncé : `#173828`
-- accent clair : `#D3E4D7`
+Pour vélo/GG, `index_field=bike_index_hierarchised` et l'orientation « 1 = favorable » ont été confirmés par Marc-Edouard le 2 décembre 2026. La livraison du 2 décembre 2026 conserve 21 attributs actifs. Les pondérations initiales de température et de qualité de l'air sont désormais respectivement 1 et 0,5 ; les pondérations restent des métadonnées de la restitution, le calcul ayant été réalisé en amont. Les libellés et la sélection restent pilotés par le catalogue ; le calcul scientifique n'est pas effectué dans l'interface.
 
-L'indice principal est lu dans le champ `bike_index`. Les classes d'analyse sont :
+Les tronçons marqués `rd_hors_agglo_masked` conservent un état masqué et une note au survol, sans scores affichés. Le panneau permet de déplier une classe, sélectionner un attribut, changer de classement et afficher une distribution. Ses paramètres de debug sont limités au développement.
 
-- Attractivité
-- Confort
-- Équipement
-- Infrastructure
-- Sécurité
+Le radar utilise un cadre de 190 px de haut, des marges réduites et un rayon adapté aux profils de quatre ou cinq classes. Les libellés inférieurs sont centrés pour agrandir la grille sans couper les noms de classes dans le panneau étroit. Sa hauteur est définie dans `SpiderChart.tsx`, sans surcharge concurrente dans le CSS du panneau.
 
-Le passage d'un mode à l'autre réinitialise le territoire sur `Grand Genève`, l'échelle sur `Rue`, les sélections d'attributs, les classes ouvertes, les données de distribution et les paramètres de debug.
+### Épinglage d'un objet
 
-## Échelles et territoires
+Un clic sur un objet rendu fige ses valeurs dans le panneau. Les mouvements suivants du pointeur ne les remplacent pas. Un clic sur un autre objet remplace l'épingle ; recliquer sur le même objet, cliquer dans le vide, appuyer sur Échap ou utiliser Libérer la retire. Le statut Objet épinglé distingue cette consultation du survol.
 
-Trois échelles d'analyse sont prévues :
+L'épingle est libérée lors d'un changement d'indice, de territoire, d'échelle, de lecture ou de fond de carte. Elle l'est aussi si le support effectivement affiché bascule entre grille et tronçons au zoom. La sélection d'une classe ou d'un attribut conserve l'objet épinglé tant qu'elle ne change pas la lecture ou le support. Revenir à la lecture déjà active rétablit l'indice global sans perdre cet objet.
 
-- `Rue` : tronçons de rue, source `segment`.
-- `Quartier` : grille statistique 200 m, source `carreau200`.
-- `Secteur` : zones de trafic ou infracommunales, source `zoneTrafic`.
+Le contour est une surcouche de consultation fondée sur la géométrie rendue par MapLibre. Celle-ci peut être découpée par les tuiles ; le contour ne constitue donc pas une restitution garantie de la géométrie source complète. Cette épingle n'est pas ajoutée à l'export PNG.
 
-Deux territoires sont disponibles :
+Sur mobile, le bouton Analyse ouvre ou referme le panneau non modal ; l'épinglage l'ouvre automatiquement. Sa hauteur maximale et son défilement respectent l'espace entre l'en-tête et les commandes du bas. `Map.tsx` mesure cet encombrement par `ResizeObserver` ; `App.tsx` le transmet par `--map-controls-space` pour positionner le panneau au-dessus des commandes.
 
-- `Grand Genève`, valeur interne `grandGeneve`.
-- `Canton de Genève`, valeur interne `cantonGeneve`.
+## Trois lectures vélo/GG
 
-Les boutons `Quartier` et `Secteur` peuvent être désactivés si les sources correspondantes ne sont pas disponibles. Dans ce cas, l'interface affiche `Données manquantes` et empêche la sélection.
+Trois boutons exclusifs sont intégrés au groupe Lecture de l'en-tête, uniquement pour cyclabilité/Grand Genève :
 
-Particularité importante : lorsque l'échelle demandée est `Rue`, l'affichage est hybride si la source `carreau200` est disponible. En dessous ou à proximité du zoom de détail, les carreaux 200 m sont visibles pour éviter un rendu trop dense des tronçons. Le seuil principal est `SEGMENT_DETAIL_ZOOM = 11`, avec une transition d'opacité entre `10.7` et `11.2`.
+| Lecture | Champ | Interprétation |
+| --- | --- | --- |
+| Classique | `bike_index` | Attributs pondérés, puis moyenne des classes. |
+| Hiérarchisé | `bike_index_hierarchised` | Conditions minimales du modèle prioritaires, puis autres attributs. Lecture par défaut. |
+| Seuil atteint | `seuil_atteint` | Conditions minimales du modèle atteintes ou non. |
 
-## Couleurs et lecture des scores
+Les trois champs sont calculés en amont et lus tels que livrés. Le choix de lecture ne modifie ni la pondération ni les agrégations. Les trois autres couples indice/territoire ne proposent pas ces boutons et conservent leur restitution existante.
 
-Les valeurs sont normalisées entre 0 et 1. La palette de lecture va du rouge au vert :
+Seuil atteint n'est pas un score continu ni une garantie de sécurité réelle. Sur cette livraison, les 609 755 tronçons ne contiennent que 0 ou 1 pour ce champ, tandis que 13 860 des 41 432 carreaux et 717 des 743 secteurs infracommunaux ont une valeur fractionnaire. Cette vue reste donc limitée à Rue : les boutons Quartier et Secteur sont temporairement désactivés, et la grille hybride n'est pas utilisée, même aux zooms éloignés. L'interface ne classe pas les fractions agrégées comme si elles étaient des booléens.
 
-- rouge foncé pour les valeurs défavorables proches de 0 ;
-- jaune et vert clair pour les valeurs intermédiaires ;
-- vert foncé pour les valeurs favorables proches de 1.
+Dans cette vue binaire, la palette est fixe : vert pour Atteint, brun pour Non atteint et gris pour Sans donnée. La légende présente ces trois catégories et rappelle les limites d'interprétation ; les réglages de palette et de classement continu ne s'appliquent pas. Dans les lectures Classique et Hiérarchisé, la légende conserve les palettes et classements de scores. L'export PNG A3 reprend le champ, la lecture et la légende correspondants.
 
-La palette est discrète, avec des seuils de `0.1` à `1.0`. Deux modes de coloration sont disponibles dans la légende :
+## Navigation et fonds
 
-- `Linéaire` : seuils fixes définis dans `src/colors.ts`.
-- `Quantile` : seuils précalculés par mode, territoire, échelle et attribut dans `public/data/attribute_thresholds.json`, généré par `npm run tile` ou `npm run tile:thresholds`.
+Les commandes sont regroupées en Navigation, Fond et couleurs, Couches, avec Exporter séparé. Elles permettent le zoom, le recentrage, la perspective, l'orientation, les noms, la frontière cantonale et l'export PNG A3. Les groupes reviennent à la ligne quand la place diminue ; les contrôles secondaires et les fonds restent accessibles sur mobile. La caméra initiale est centrée sur `[6.1600, 46.2300]`, au zoom 11, sans inclinaison ni rotation. Le code borne la navigation autour du périmètre d'analyse et conserve la caméra lors d'un changement de fond.
 
-Le panneau latéral utilise en plus des barres vertes ou rouges pour distinguer les attributs favorables et défavorables.
+Les fonds disponibles sont Voyager, 3D bâtiments, Swisstopo, Satellite et Sans fond. Les URL sont résolues dans `src/components/Map.tsx`, avec remplacements possibles par variables d'environnement. Le fond sans tuiles ne rend pas les autres ressources de l'application autonomes du réseau.
 
-## Panneau analytique
+En cyclabilité, des commandes permettent d'afficher les corridors d'ensemble et les catégories PROVELO. Les corridors sont masqués par défaut. Leurs géométries et celles de PROVELO sont distinctes des scores d'indice et des catalogues d'attributs.
 
-Le panneau droit présente la lecture détaillée de l'objet actuellement survolé. Sans survol, les scores sont initialisés à zéro.
+| Raccourci | Effet |
+| --- | --- |
+| `T` | Noms du fond de carte. |
+| `O` | Perspective. |
+| `N` | Nord en haut. |
+| `F` ou `P` | Frontière cantonale. |
+| Échap | Libérer l'objet épinglé. |
 
-Le panneau contient :
-
-- une vue d'ensemble en radar ;
-- une liste de classes repliables ;
-- une sélection par classe ou par attribut ;
-- une légende de scores ;
-- un sélecteur de coloration `Linéaire` ou `Quantile` ;
-- un histogramme de distribution activable depuis la légende ;
-- une zone de debug discrète indiquant l'échelle, le mode, le champ actif, la couche active et les seuils.
-
-Sur les écrans étroits, le panneau est masqué afin de préserver la lisibilité de la carte.
-
-## Réglages de navigation de la carte
-
-La carte est initialisée avec MapLibre GL.
-
-### Caméra par défaut
-
-Les valeurs par défaut sont :
-
-- centre : longitude `6.1600`, latitude `46.2300` ;
-- zoom : `11` ;
-- orientation : `0` degré ;
-- inclinaison : `0` degré.
-
-Le bouton de recentrage remet la carte sur ces valeurs avec `flyTo`.
-
-### Contraintes géographiques
-
-Deux enveloppes géographiques sont codées.
-
-Périmètre d'analyse :
-
-```ts
-[
-  [5.600526, 45.857307],
-  [6.646596, 46.635298]
-]
-```
-
-Périmètre maximal de navigation :
-
-```ts
-[
-  [5.100526, 45.507307],
-  [7.086596, 46.995298]
-]
-```
-
-La carte applique `setMaxBounds` sur le périmètre maximal. Le zoom minimal est recalculé à partir du cadrage du périmètre d'analyse, avec un plancher à `8` et une marge de `2.1` niveaux de zoom sous le zoom nécessaire au cadrage.
-
-Le zoom maximal n'est pas explicitement défini dans le code. Il reste donc celui du style et de MapLibre.
-
-### Interactions natives MapLibre
-
-Le code ne désactive pas explicitement les interactions MapLibre. Les interactions natives attendues restent donc disponibles :
-
-- déplacement par glisser-déposer ;
-- zoom à la molette ou au pavé tactile ;
-- zoom tactile ;
-- rotation et inclinaison selon les interactions natives du navigateur et de MapLibre ;
-- navigation clavier standard si elle est active côté MapLibre.
-
-Ces comportements ne sont pas paramétrés explicitement dans `Map.tsx`. Si un comportement strict est requis, il faudrait les déclarer dans les options de création de la carte.
-
-### Contrôles visibles
-
-La barre de contrôle de carte comprend les commandes suivantes.
-
-| Contrôle | Effet |
-|---|---|
-| Export | génère un export PNG A3 de la carte courante |
-| Zoom avant | appelle `map.zoomIn()` |
-| Zoom arrière | appelle `map.zoomOut()` |
-| Recentrer | revient au centre, zoom, orientation et inclinaison par défaut |
-| Perspective | bascule entre vue plane et vue inclinée |
-| T | affiche ou masque les labels du fond de carte |
-| F | affiche ou masque la frontière cantonale |
-| C | affiche ou masque le masque et les corridors d'ensemble en mode cyclabilité |
-| Boussole | remet le nord en haut |
-| Fond de carte | change le style de fond |
-| Échelle métrique | affiche une échelle MapLibre en unités métriques |
-
-La perspective bascule sur une inclinaison de `55` degrés. Si la carte est orientée au nord au moment de l'activation, le bearing passe à `-18` degrés pour rendre l'effet de perspective visible. Le `maxPitch` MapLibre est fixé à `60`.
-
-### Raccourcis clavier
-
-Les raccourcis actuellement branchés sont :
-
-| Touche | Effet |
-|---|---|
-| `T` | afficher ou masquer les labels |
-| `O` | activer ou désactiver la perspective |
-| `N` | remettre le nord en haut |
-| `F` | afficher ou masquer la frontière cantonale |
-| `P` | afficher ou masquer la frontière cantonale |
-
-Point de vigilance : le bouton des corridors vélo indique `(C)` dans son titre, mais la touche `C` n'est pas branchée dans le gestionnaire clavier actuel.
-
-### Fonds de carte
-
-Quatre fonds de carte sont disponibles :
-
-- `Voyager`, fond par défaut, basé sur `https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json` ;
-- `Swiss Light`, basé sur le style vectoriel swisstopo lightbasemap ;
-- `Swiss Imagerie`, basé sur le style vectoriel swisstopo imagerybasemap ;
-- `Sans fond`, style vide avec fond blanc.
-
-Les URLs peuvent être remplacées par variables d'environnement :
-
-- `VITE_MAP_STYLE_VOYAGER`
-- `VITE_MAP_STYLE_POSITRON`
-- `VITE_MAP_STYLE_LIGHT`
-- `VITE_MAP_STYLE_SWISS_LIGHT`
-- `VITE_MAP_STYLE_SWISS_IMAGERY`
-
-Les URLs Mapbox sont réécrites et complétées avec `VITE_MAPBOX_TOKEN` si nécessaire.
-
-### Labels
-
-Les labels sont masqués par défaut. Quand ils sont activés, l'application détecte les couches de type `symbol` contenant un `text-field`, filtre les couches de labels de lieux et tente d'utiliser en priorité les noms français :
-
-```ts
-name_fr
-name:fr
-name_fr_latin
-name:fr-Latn
-name
-name_en
-```
-
-Les labels sont ensuite déplacés au-dessus des couches d'analyse.
-
-### Frontière cantonale
-
-La frontière cantonale est visible par défaut. Elle est rendue par les couches `perimeter-casing` et `perimeter-outline`. L'opacité de l'outline augmente avec le zoom.
-
-La source par défaut est :
-
-```txt
-/tiles/canton_perimeter.pmtiles
-```
-
-### Corridors et masque vélo
-
-En mode cyclabilité, l'application affiche par défaut un masque d'ensemble et deux corridors :
-
-- `Gaillard - Thonex - Eaux-Vives`
-- `Saint-Julien - PLO - Carouge`
-
-Les fichiers GeoJSON par défaut sont :
-
-```txt
-/data/perimeter/f3_perimetre_arrondi.geojson
-/data/perimeter/f4_perimetre_arrondi.geojson
-```
-
-Les URLs peuvent être remplacées par :
-
-- `VITE_FAISCEAU_GAILLARD_GEOJSON_URL`
-- `VITE_FAISCEAU_STJULIEN_GEOJSON_URL`
-
-Le masque est seulement actif en cyclabilité. Il est masqué automatiquement dans les autres modes.
-
-### État de caméra
-
-L'application conserve en mémoire l'état de caméra :
-
-- centre ;
-- zoom ;
-- orientation ;
-- inclinaison.
-
-Cet état est synchronisé pendant les mouvements de carte et persisté à la fin des mouvements. Il est réutilisé lorsque le fond de carte est recréé.
-
-### Indicateur de debug
-
-Un indicateur en bas à droite affiche :
-
-- zoom courant ;
-- coordonnées du curseur ;
-- centre de caméra ;
-- bearing ;
-- pitch.
-
-Cet indicateur est masqué sur mobile.
-
-## Responsive
-
-Les règles principales sont :
-
-- sous `1180px`, les libellés des sélecteurs de mode et d'échelle sont masqués au profit des icônes ;
-- sous `980px`, le panneau passe à `268px`, le sous-titre disparaît et le territoire utilise les labels courts `GG` et `GE` ;
-- sous `760px`, le header passe à `58px`, le logo se réduit et le panneau analytique est masqué ;
-- sous `640px`, les contrôles secondaires de carte, le sélecteur de fond et le debug sont masqués ;
-- sous `480px`, la pastille de score est masquée.
-
-## Points de vigilance
-
-1. Le raccourci `C` est annoncé dans le titre du bouton corridors, mais il n'est pas implémenté.
-
-2. Les interactions natives MapLibre ne sont pas déclarées explicitement. Pour une documentation ou une recette de test stricte, il serait préférable de fixer dans le code les options `dragPan`, `scrollZoom`, `boxZoom`, `dragRotate`, `keyboard`, `doubleClickZoom` et `touchZoomRotate`.
-
-3. L'échelle `Rue` a un comportement hybride avec les carreaux 200 m aux zooms éloignés. C'est utile visuellement, mais il faut le documenter auprès des utilisateurs pour éviter une confusion entre échelle sélectionnée et couche effectivement visible.
-
-4. Le panneau analytique n'existe pas sur mobile. La lecture mobile est donc principalement cartographique, avec peu d'analyse détaillée.
-
-5. Les seuils quantiles sont précalculés sur les données de tuilage. Ils sont donc stables à cadrage constant et ne varient plus à chaque déplacement de carte ; si le manifeste est absent, l'application repasse sur un calcul dynamique de secours.
+Le bouton des corridors mentionne `C`, mais le gestionnaire clavier ne traite pas cette touche actuellement.
+
+## Adaptation aux écrans
+
+| Largeur maximale | Adaptation |
+| --- | --- |
+| 1440 px | Sélecteur d'indice compact, avec icônes. |
+| 1240 px | Territoires abrégés en GG et GE. |
+| 1120 px | Bloc marque réduit au logo dans la disposition sur une ligne. |
+| 980 px | Sélecteur d'échelle compact dans la disposition sur une ligne ; panneau de 268 px. |
+| 900 px | Groupes de l'en-tête sur deux lignes en vélo/GG ; sans lectures, la répartition passe sur deux lignes jusqu'à 800 px. |
+| 760 px | Panneau Analyse dépliable et commandes cartographiques revenant à la ligne ; hauteur disponible calculée à partir des contrôles réellement affichés. |
+| 640 px | En-tête compact sur plusieurs lignes, lecture sur toute la largeur en vélo/GG ; légende binaire conservée. |
+| 360 px | Espacements de l'en-tête et taille du logo réduits. |
+
+Sur les écrans d'une hauteur inférieure ou égale à 760 px et d'au moins 761 px de large, une règle complémentaire réduit la largeur du panneau à 260 px. Les hauteurs d'en-tête et de commandes sont mesurées : le calcul du panneau ne dépend pas d'un nombre supposé de lignes. Les cibles interactives et l'absence de chevauchement doivent être vérifiées dans le navigateur intégré aux dimensions concernées.

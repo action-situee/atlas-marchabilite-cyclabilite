@@ -1,26 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Map } from './components/Map';
 import { AttributePanel } from './components/AttributePanel';
 import { InfoDialog } from './components/InfoDialog';
-import { ModeToggle } from './components/ModeToggle';
-import { ScaleToggle } from './components/ScaleToggle';
-import { TerritoryToggle } from './components/TerritoryToggle';
-import { Info } from 'lucide-react';
+import { AppHeader } from './components/AppHeader';
 import type { DistributionData } from './components/DistributionChart';
 import { applySeoForMode } from './seo';
 import type { AtlasColorScale } from './colors';
+import { formatAtlasScore } from './utils/scores.mjs';
 import {
   buildEmptyScores,
   isAtlasAttributeAvailable,
-  MODE_CONFIGS,
+  getModeConfig,
   type AnalysisTerritory,
   type AtlasDebugParams,
   type AtlasMode,
+  type AtlasMapView,
   type AtlasScale,
+  type AtlasScoreValue,
   type AtlasScores
 } from './config/modes';
-
-const SITUATED_LOGO_URL = 'https://raw.githubusercontent.com/action-situee/assets/380a38d67ffe6f8270cf52c0d9431d1f05f3b12e/images/Fichier_36-5.svg';
 
 const MODE_HASHES: Record<AtlasMode, string> = {
   walkability: '#marchabilite',
@@ -70,7 +68,7 @@ const calculateGlobalScore = (data: AtlasScores) => {
   const classes = Object.values(data);
   if (classes.length === 0) return 0;
 
-  const total = classes.reduce((sum, classInfo) => sum + classInfo.average, 0);
+  const total = classes.reduce((sum, classInfo) => sum + (classInfo.average ?? 0), 0);
   return total / classes.length;
 };
 
@@ -78,10 +76,14 @@ export default function App() {
   const [selectedAttribute, setSelectedAttribute] = useState<string | null>(null);
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(76);
+  const [isFeaturePinned, setIsFeaturePinned] = useState(false);
+  const [clearPinnedToken, setClearPinnedToken] = useState(0);
+  const [mapControlsSpace, setMapControlsSpace] = useState(200);
   const [mode, setMode] = useState<AtlasMode>(() => getModeFromLocation(window.location));
   const [territory, setTerritory] = useState<AnalysisTerritory>(() => DEFAULT_TERRITORY_BY_MODE[getModeFromLocation(window.location)]);
   const [scale, setScale] = useState<AtlasScale>(DEFAULT_SCALE);
-  const [attributeData, setAttributeData] = useState<AtlasScores>(() => buildEmptyScores(getModeFromLocation(window.location)));
+  const [attributeData, setAttributeData] = useState<AtlasScores>(() => buildEmptyScores(getModeFromLocation(window.location), DEFAULT_TERRITORY_BY_MODE[getModeFromLocation(window.location)]));
   const [expandedClasses, setExpandedClasses] = useState<Set<string>>(new Set());
   const [showDistribution, setShowDistribution] = useState(false);
   const [distributionData, setDistributionData] = useState<DistributionData | null>(null);
@@ -89,8 +91,17 @@ export default function App() {
   const [colorScale, setColorScale] = useState<AtlasColorScale>(() => DEFAULT_COLOR_SCALE_BY_MODE[getModeFromLocation(window.location)]);
   const [debugParams, setDebugParams] = useState<AtlasDebugParams | null>(null);
   const [hasHoveredFeature, setHasHoveredFeature] = useState(false);
+  const [hoveredIndexScore, setHoveredIndexScore] = useState<AtlasScoreValue>(null);
   const [hoveredFeatureNote, setHoveredFeatureNote] = useState<string | null>(null);
-  const modeConfig = MODE_CONFIGS[mode];
+  const [mapViewId, setMapViewId] = useState<string | null>(null);
+  const previousScoreView = useRef('hierarchised');
+  const scaleBeforeBinaryView = useRef<AtlasScale>(DEFAULT_SCALE);
+  const modeConfig = getModeConfig(mode, territory);
+  const mapView = modeConfig.mapViews.find((view) => view.id === mapViewId)
+    || modeConfig.mapViews.find((view) => view.field === modeConfig.indexField)
+    || modeConfig.mapViews[0]
+    || null;
+  const isBinaryView = mapView?.kind === 'binary';
   const theme = modeConfig.theme;
   const env = import.meta.env as Record<string, string | undefined>;
   const hasSource = ({
@@ -113,7 +124,44 @@ export default function App() {
   const hasCarreau200 = hasSource(modeConfig.sources.carreau200);
   const hasZoneTrafic = hasSource(modeConfig.sources.zoneTrafic);
 
-  const globalScore = calculateGlobalScore(attributeData);
+  const globalScore = modeConfig.scorePolicy === 'as_delivered'
+    ? hoveredIndexScore
+    : calculateGlobalScore(attributeData);
+  const globalScoreLabel = isBinaryView
+    ? hasHoveredFeature && globalScore === 1 ? 'Atteint' : hasHoveredFeature && globalScore === 0 ? 'Non atteint' : '—'
+    : formatAtlasScore(globalScore, hasHoveredFeature);
+
+  const clearHover = () => {
+    setHoveredIndexScore(null);
+    setHasHoveredFeature(false);
+    setHoveredFeatureNote(null);
+    setAttributeData(buildEmptyScores(mode, territory));
+  };
+
+  const handleMapViewChange = (view: AtlasMapView) => {
+    if (view.id === mapView?.id && !selectedClass && !selectedAttribute) return;
+    if (view.kind === 'binary') {
+      scaleBeforeBinaryView.current = scale;
+      previousScoreView.current = mapView?.id || 'hierarchised';
+      setScale('segment');
+    } else if (isBinaryView) {
+      setScale(scaleBeforeBinaryView.current);
+    }
+    const retainPinnedFeature = isFeaturePinned && view.id === mapView?.id;
+    setMapViewId(view.id);
+    setSelectedAttribute(null);
+    setSelectedClass(null);
+    setShowDistribution(false);
+    setDistributionData(null);
+    if (!retainPinnedFeature) clearHover();
+  };
+
+  const leaveBinaryViewForDetail = () => {
+    if (isBinaryView) {
+      setMapViewId(previousScoreView.current);
+      clearHover();
+    }
+  };
 
   const toggleClass = (className: string) => {
     const newExpanded = new Set(expandedClasses);
@@ -126,6 +174,7 @@ export default function App() {
   };
 
   const handleSelectClass = (className: string) => {
+    leaveBinaryViewForDetail();
     if (selectedClass === className) {
       setSelectedClass(null);
       setColorMode('quantile');
@@ -139,8 +188,9 @@ export default function App() {
   const handleSelectAttribute = (className: string, attrName: string) => {
     const classDef = modeConfig.classes.find((candidate) => candidate.displayName === className);
     const attributeDef = classDef?.attributes.find((attribute) => attribute.technicalName === attrName);
-    if (!attributeDef || !isAtlasAttributeAvailable(attributeDef, territory)) return;
+    if (!attributeDef || !isAtlasAttributeAvailable(attributeDef)) return;
 
+    leaveBinaryViewForDetail();
     const key = `${className}.${attrName}`;
     if (selectedAttribute === key) {
       setSelectedAttribute(null);
@@ -207,7 +257,7 @@ export default function App() {
     setExpandedClasses(new Set());
     setDistributionData(null);
     setDebugParams(null);
-    setAttributeData(buildEmptyScores(mode));
+    setAttributeData(buildEmptyScores(mode, territory));
     setHasHoveredFeature(false);
     setHoveredFeatureNote(null);
     setColorMode('quantile');
@@ -215,10 +265,17 @@ export default function App() {
   }, [mode]);
 
   useEffect(() => {
-    setAttributeData(buildEmptyScores(mode));
+    setAttributeData(buildEmptyScores(mode, territory));
+    setHoveredIndexScore(null);
     setHasHoveredFeature(false);
     setHoveredFeatureNote(null);
   }, [mode, territory, scale]);
+
+  useEffect(() => {
+    setMapViewId(null);
+    previousScoreView.current = 'hierarchised';
+    scaleBeforeBinaryView.current = DEFAULT_SCALE;
+  }, [mode, territory]);
 
   useEffect(() => {
     if (!selectedAttribute) return;
@@ -227,10 +284,19 @@ export default function App() {
     const classDef = modeConfig.classes.find((candidate) => candidate.displayName === className);
     const attributeDef = classDef?.attributes.find((attribute) => attribute.technicalName === attrName);
 
-    if (!attributeDef || !isAtlasAttributeAvailable(attributeDef, territory)) {
+    if (!attributeDef || !isAtlasAttributeAvailable(attributeDef)) {
       setSelectedAttribute(null);
     }
   }, [mode, modeConfig.classes, selectedAttribute, territory]);
+
+  useEffect(() => {
+    const classNames = new Set(modeConfig.classOrder);
+    if (selectedClass && !classNames.has(selectedClass)) setSelectedClass(null);
+    setExpandedClasses((previous) => {
+      const retained = [...previous].filter((name) => classNames.has(name));
+      return retained.length === previous.size ? previous : new Set(retained);
+    });
+  }, [modeConfig, selectedClass]);
 
   useEffect(() => {
     if (scale === DEFAULT_SCALE && !hasCarreau200) {
@@ -241,78 +307,32 @@ export default function App() {
   }, [scale, hasCarreau200, hasZoneTrafic]);
 
   return (
-    <div className="app-shell relative w-screen h-screen overflow-hidden" style={{ backgroundColor: theme.pageBackground }}>
-      {/* Header */}
-      <div className="app-header absolute top-0 left-0 right-0 z-30 pointer-events-auto bg-white/90 backdrop-blur-sm border-b" style={{ borderColor: theme.accentBorder }}>
-        <div className="app-header-inner flex items-center justify-between">
-          <div className="app-brand flex items-center gap-3">
-            <a
-              href="https://situee.ch"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Située"
-              className="shrink-0"
-            >
-              <img
-                src={SITUATED_LOGO_URL}
-                alt="Située"
-                className="app-brand-logo h-10 w-auto object-contain"
-              />
-            </a>
-            <div className="app-brand-text flex flex-col gap-0">
-              <h1 className="app-brand-title text-[#1A1A1A] text-lg" style={{ fontFamily: 'Arial, sans-serif' }}>
-                Mobilité Active
-              </h1>
-              <p className="app-brand-subtitle text-[10px]" style={{ color: '#1A1A1A', fontFamily: 'Arial, sans-serif' }}>
-                Outil développé sur fonds propres pour accélérer la transition
-              </p>
-            </div>
-          </div>
-          
-          <div className="app-header-controls flex items-center gap-3">
-            {/* Mode Toggle */}
-            <ModeToggle mode={mode} onModeChange={handleModeChange} />
-            
-            {/* Scale Toggle */}
-            <ScaleToggle
-              mode={mode}
-              scale={scale}
-              onScaleChange={setScale}
-              availableCarreau200={hasCarreau200}
-              availableZoneTrafic={hasZoneTrafic}
-            />
-
-            <TerritoryToggle mode={mode} territory={territory} onTerritoryChange={setTerritory} />
-
-            {/* Color Mode Toggle moved to Attribute Panel */}
-            
-            {/* Global Score */}
-            <div
-              className="app-score-pill rounded-full px-4 py-2 flex items-center gap-2 border-2 shadow-sm"
-              style={{ backgroundColor: theme.accentLight, borderColor: theme.accent }}
-              title={hasHoveredFeature ? undefined : 'Score disponible au survol de la carte'}
-              aria-label={hasHoveredFeature ? `Score ${globalScore.toFixed(2)}` : 'Score non disponible'}
-            >
-              <span className="app-score-label text-xs font-medium" style={{ color: theme.accentDark, fontFamily: 'Arial, sans-serif' }}>Score</span>
-              <span className="text-sm text-[#1A1A1A] tabular-nums font-semibold" style={{ fontFamily: 'Arial, sans-serif' }}>
-                {hasHoveredFeature ? globalScore.toFixed(2) : '—'}
-              </span>
-            </div>
-            
-            <button
-              onClick={() => setInfoOpen(true)}
-              className="app-info-button bg-white rounded-full w-8 h-8 flex items-center justify-center transition-colors border"
-              style={{ color: theme.accentDark, borderColor: theme.accentBorder }}
-              title="Informations"
-            >
-              <Info className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
+    <div className="app-shell relative w-screen h-screen overflow-hidden" style={{ backgroundColor: theme.pageBackground, '--app-header-height': `${headerHeight}px`, '--map-controls-space': `${mapControlsSpace}px` } as CSSProperties}>
+      <AppHeader
+        mode={mode}
+        territory={territory}
+        scale={scale}
+        views={modeConfig.mapViews}
+        mapView={mapView}
+        onModeChange={handleModeChange}
+        onTerritoryChange={setTerritory}
+        onScaleChange={setScale}
+        onViewChange={handleMapViewChange}
+        availableCarreau200={hasCarreau200}
+        availableZoneTrafic={hasZoneTrafic}
+        scoreLabel={globalScoreLabel}
+        scoreField={mapView?.field || modeConfig.indexField}
+        hasActiveFeature={hasHoveredFeature}
+        onInfo={() => setInfoOpen(true)}
+        onHeightChange={setHeaderHeight}
+      />
 
       {/* Map */}
       <Map
+        onControlsSpaceChange={setMapControlsSpace}
+        onFeaturePinnedChange={setIsFeaturePinned}
+        clearPinnedToken={clearPinnedToken}
+        mapView={mapView}
         selectedAttribute={selectedAttribute}
         selectedClass={selectedClass}
         mode={mode}
@@ -321,14 +341,16 @@ export default function App() {
         colorMode={colorMode}
         colorScale={colorScale}
         onColorScaleChange={setColorScale}
-        showDistribution={showDistribution}
+        showDistribution={showDistribution && !isBinaryView}
         onHoverSegment={(segment) => {
           if (segment && segment.scores) {
             setAttributeData(segment.scores);
+            setHoveredIndexScore(segment.indexScore);
             setHasHoveredFeature(true);
             setHoveredFeatureNote(segment.hoverNote ?? null);
           } else {
-            setAttributeData(buildEmptyScores(mode));
+            setAttributeData(buildEmptyScores(mode, territory));
+            setHoveredIndexScore(null);
             setHasHoveredFeature(false);
             setHoveredFeatureNote(segment?.hoverNote ?? null);
           }
@@ -340,6 +362,9 @@ export default function App() {
 
       {/* Attribute Panel */}
       <AttributePanel
+        isFeaturePinned={isFeaturePinned}
+        onUnpinFeature={() => setClearPinnedToken((token) => token + 1)}
+        mapView={mapView}
         attributeData={attributeData}
         selectedAttribute={selectedAttribute}
         selectedClass={selectedClass}
@@ -363,7 +388,7 @@ export default function App() {
       />
 
       {/* Info Dialog */}
-      <InfoDialog open={infoOpen} onOpenChange={setInfoOpen} mode={mode} />
+      <InfoDialog open={infoOpen} onOpenChange={setInfoOpen} mode={mode} territory={territory} />
     </div>
   );
 }

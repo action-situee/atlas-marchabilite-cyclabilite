@@ -1,0 +1,196 @@
+.app-shell .atlas-app-header {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 30;
+  height: auto;
+  overflow: visible;
+  border-bottom: 1px solid;
+  background: #fff;
+  font-family: Arial, sans-serif;
+}
+
+.atlas-header-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) auto auto auto auto auto 32px;
+  grid-template-areas: 'brand index view territory scale score info';
+  align-items: end;
+  gap: 14px;
+  padding: 10px 16px;
+}
+
+.atlas-app-header:not(.has-map-views) .atlas-header-grid {
+  grid-template-columns: minmax(150px, 1fr) auto auto auto auto 32px;
+  grid-template-areas: 'brand index territory scale score info';
+}
+
+.atlas-header-brand { grid-area: brand; }
+.atlas-header-index { grid-area: index; }
+.atlas-header-view { grid-area: view; }
+.atlas-header-territory { grid-area: territory; }
+.atlas-header-scale { grid-area: scale; }
+.atlas-header-score { grid-area: score; }
+.atlas-header-info { grid-area: info; }
+
+.atlas-header-brand {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.atlas-header-brand a { flex: 0 0 auto; }
+.atlas-header-brand img { display: block; height: 38px; width: auto; }
+.atlas-header-brand-text { min-width: 0; }
+.atlas-header-brand-text h1 { margin: 0; font: 16px/1.25 Arial, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atlas-header-brand-text p { margin: 3px 0 0; font: 9px/1.25 Arial, sans-serif; color: #454545; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.atlas-header-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.atlas-app-header .atlas-header-label { display: flex; align-items: center; gap: 10px; color: #555e58; font: 10px/12px Arial, sans-serif; }
+.atlas-header-threshold-key, .atlas-header-threshold-key > span { display: inline-flex; align-items: center; gap: 4px; }
+.atlas-header-threshold-key { margin-left: auto; gap: 8px; font-size: 9px; }
+.atlas-header-threshold-key i { width: 8px; height: 8px; border-radius: 1px; }
+
+.app-shell .atlas-app-header .atlas-segmented,
+.app-shell .atlas-app-header .atlas-index-views {
+  display: flex;
+  flex: 0 0 auto;
+  border-radius: 6px;
+}
+
+.app-shell .atlas-app-header .atlas-segmented { width: max-content; max-width: 100%; }
+.atlas-app-header .atlas-index-views { border: 1px solid #8aa894; overflow: hidden; }
+.atlas-app-header .atlas-index-views button { border: 0; background: #fff; color: #173828; cursor: pointer; white-space: nowrap; }
+.atlas-app-header .atlas-index-views button + button { border-left: 1px solid #8aa894; }
+.atlas-app-header .atlas-index-views button[aria-pressed="true"] { background: #2e6a4a; color: #fff; }
+.atlas-app-header .atlas-index-views button:hover:not([aria-pressed="true"]) { background: #e5eee6; }
+.atlas-app-header .atlas-segment-button:disabled { opacity: .45; cursor: not-allowed; }
+
+.app-shell .atlas-app-header .atlas-segment-button,
+.app-shell .atlas-app-header .atlas-index-views button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  gap: 6px;
+  font: 12px Arial, sans-serif;
+}
+
+.app-shell .atlas-app-header .atlas-toggle-label,
+.app-shell .atlas-app-header .atlas-territory-label-full { display: inline; }
+.app-shell .atlas-app-header .atlas-territory-label-short { display: none; }
+.app-shell .atlas-app-header .atlas-missing-badge { display: none; }
+
+.app-shell .atlas-app-header .atlas-header-score {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  align-self: end;
+  height: 38px;
+  min-width: 98px;
+  width: 120px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.atlas-header-score-label { font: 11px Arial, sans-serif; }
+.atlas-header-score-value { min-width: 34px; text-align: right; font: 14px Arial, sans-serif; font-variant-numeric: tabular-nums; }
+
+.app-shell .atlas-app-header .atlas-header-info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: end;
+  height: 38px;
+  width: 32px;
+  border: 1px solid;
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+  justify-self: end;
+}
+.atlas-app-header button:focus-visible, .atlas-header-brand a:focus-visible { outline: 2px solid #173828; outline-offset: 2px; }
+
+@media (max-width: 1440px) and (min-width: 901px) {
+  .atlas-header-grid { gap: 12px; }
+  .app-shell .atlas-app-header .atlas-mode-toggle .atlas-toggle-label { display: none; }
+  .app-shell .atlas-app-header .atlas-mode-toggle .atlas-segment-button { min-width: 40px; }
+}
+
+@media (max-width: 1240px) and (min-width: 901px) {
+  .app-shell .atlas-app-header .atlas-territory-label-full { display: none; }
+  .app-shell .atlas-app-header .atlas-territory-label-short { display: inline; }
+  .app-shell .atlas-app-header .atlas-territory-toggle .atlas-segment-button { min-width: 40px; }
+}
+
+@media (max-width: 1120px) and (min-width: 901px) {
+  .atlas-header-brand-text { display: none; }
+  .atlas-header-grid { grid-template-columns: auto auto auto auto auto auto 32px; justify-content: space-between; gap: 10px; }
+  .atlas-app-header:not(.has-map-views) .atlas-header-grid { grid-template-columns: minmax(40px, 1fr) auto auto auto auto 32px; }
+}
+
+@media (max-width: 980px) and (min-width: 901px) {
+  .app-shell .atlas-app-header .atlas-scale-toggle .atlas-toggle-label { display: none; }
+  .app-shell .atlas-app-header .atlas-scale-toggle .atlas-segment-button { min-width: 40px; }
+}
+
+@media (max-width: 900px) {
+  .atlas-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: 'brand index territory info' 'view view scale score';
+    gap: 12px 14px;
+    padding: 10px 12px;
+  }
+  .atlas-app-header:not(.has-map-views) .atlas-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto 32px;
+    grid-template-areas: 'brand index territory scale score info';
+  }
+  .atlas-header-brand-text p { display: none; }
+  .app-shell .atlas-app-header .atlas-mode-toggle .atlas-toggle-label,
+  .app-shell .atlas-app-header .atlas-scale-toggle .atlas-toggle-label,
+  .app-shell .atlas-app-header .atlas-territory-label-full { display: none; }
+  .app-shell .atlas-app-header .atlas-territory-label-short { display: inline; }
+  .app-shell .atlas-app-header .atlas-segment-button { min-width: 40px; }
+  .atlas-app-header .atlas-index-views { max-width: max-content; }
+  .app-shell .atlas-app-header .atlas-header-score { min-width: 100px; }
+}
+
+@media (min-width: 641px) and (max-width: 800px) {
+  .atlas-app-header:not(.has-map-views) .atlas-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto auto 32px;
+    grid-template-areas: 'brand index territory info' 'scale scale score score';
+  }
+}
+
+@media (max-width: 640px) {
+  .atlas-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto auto 32px;
+    grid-template-areas: 'brand index territory info' 'view view view view' 'scale scale score score';
+    gap: 8px 10px;
+    padding: 8px 12px;
+  }
+  .atlas-app-header:not(.has-map-views) .atlas-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto auto 32px;
+    grid-template-areas: 'brand index territory info' 'scale scale score score';
+  }
+  .atlas-header-brand-text { display: none; }
+  .atlas-header-brand img { height: 30px; }
+  .atlas-app-header .atlas-header-label { display: none; }
+  .atlas-app-header.is-threshold-view .atlas-header-view .atlas-header-label { display: flex; }
+  .atlas-app-header.is-threshold-view .atlas-header-view .atlas-header-label > span:first-child { display: none; }
+  .atlas-app-header.is-threshold-view .atlas-header-threshold-key { margin-left: 0; font-size: 10px; }
+  .app-shell .atlas-app-header .atlas-segment-button,
+  .app-shell .atlas-app-header .atlas-index-views button { min-height: 40px; }
+  .app-shell .atlas-app-header .atlas-mode-toggle .atlas-segment-button { min-width: 38px; padding-left: 8px; padding-right: 8px; }
+  .app-shell .atlas-app-header .atlas-header-info { height: 40px; }
+  .app-shell .atlas-app-header .atlas-header-score { height: 40px; justify-self: end; min-width: 104px; }
+  .atlas-app-header .atlas-index-views { width: 100%; max-width: none; }
+  .atlas-app-header .atlas-index-views button { flex: 1 1 0; }
+  .atlas-app-header .atlas-scale-toggle { max-width: max-content; }
+}
+
+@media (max-width: 360px) {
+  .atlas-header-grid { padding-left: 8px; padding-right: 8px; column-gap: 6px; }
+  .atlas-header-brand img { height: 28px; }
+}

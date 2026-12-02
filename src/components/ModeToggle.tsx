@@ -14,6 +14,7 @@ export function ModeToggle({ mode, onModeChange }: ModeToggleProps) {
   return (
     <div className="atlas-segmented atlas-mode-toggle bg-white rounded-full flex overflow-hidden" style={{ border: `1px solid ${currentTheme.accentBorder}` }}>
       <button
+        aria-pressed={mode === 'walkability'}
         onClick={() => onModeChange('walkability')}
         className={`atlas-segment-button px-4 py-2 flex items-center gap-2 transition-all text-xs ${
           mode === 'walkability'
@@ -29,6 +30,7 @@ export function ModeToggle({ mode, onModeChange }: ModeToggleProps) {
       </button>
       <div className="w-px" style={{ backgroundColor: currentTheme.accentBorder }} />
       <button
+        aria-pressed={mode === 'bikeability'}
         onClick={() => onModeChange('bikeability')}
         className={`atlas-segment-button px-4 py-2 flex items-center gap-2 transition-all text-xs ${
           mode === 'bikeability'

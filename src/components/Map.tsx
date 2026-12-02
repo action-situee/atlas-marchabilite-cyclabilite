@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   COLOR_SCALE_OPTIONS,
   getColorScale,
@@ -9,17 +9,24 @@ import {
 import { Box, CircleSlash, Compass, Download, Maximize2, Palette, Star, ZoomIn, ZoomOut } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import './MapControls.css';
 import { PMTiles, Protocol } from 'pmtiles';
 import type { DistributionData } from './DistributionChart';
 import { computeStats, type DataStats } from '../utils/normalize';
+import { deliveredColorInput, readPanelScore } from '../utils/scores.mjs';
+import { BINARY_VIEW_COLORS, binaryColorExpression, readMapViewValue } from '../utils/mapViews.mjs';
+import { featureSelectionKey } from '../utils/mapSelection.mjs';
 import {
   MODE_CONFIGS,
+  getModeConfig,
   getAttributeKeys,
   getClassFieldMap,
   type AnalysisTerritory,
   type AtlasDebugParams,
   type AtlasMode,
+  type AtlasMapView,
   type AtlasScale,
+  type AtlasScoreValue,
   type AtlasScores
 } from '../config/modes';
 
@@ -75,9 +82,18 @@ interface HoveredAtlasFeature {
   geometry: unknown;
   spatial_unit: SpatialUnit;
   scores: AtlasScores | null;
+  indexScore: AtlasScoreValue;
   hoverNote?: string | null;
   isMasked?: boolean;
 }
+
+interface PinnedAtlasFeature {
+  key: string;
+  feature: HoveredAtlasFeature;
+}
+
+const PINNED_SOURCE_ID = 'atlas-pinned-feature';
+const PINNED_LAYER_IDS = ['atlas-pinned-halo', 'atlas-pinned-outline'];
 
 const ANALYSIS_BOUNDS: [[number, number], [number, number]] = [
   [5.600526, 45.857307],
@@ -188,12 +204,16 @@ interface MapProps {
   selectedClass: string | null;
   mode: AtlasMode;
   territory: AnalysisTerritory;
+  mapView?: AtlasMapView | null;
   scale: AtlasScale;
   colorMode: 'linear' | 'quantile';
   colorScale: AtlasColorScale;
   onColorScaleChange: (colorScale: AtlasColorScale) => void;
   showDistribution: boolean;
   onHoverSegment: (segment: HoveredAtlasFeature | null) => void;
+  onFeaturePinnedChange?: (pinned: boolean) => void;
+  clearPinnedToken?: number;
+  onControlsSpaceChange?: (space: number) => void;
   onResetScaleToDefault?: () => void;
   onDistributionRequest?: (data: DistributionData | null) => void;
   onDebugParamsChange?: (params: AtlasDebugParams) => void;
@@ -205,12 +225,16 @@ export function Map({
   selectedClass,
   mode,
   territory,
+  mapView = null,
   scale,
   colorMode,
   colorScale,
   onColorScaleChange,
   showDistribution,
   onHoverSegment,
+  onFeaturePinnedChange,
+  clearPinnedToken = 0,
+  onControlsSpaceChange,
   onResetScaleToDefault,
   onDistributionRequest,
   onDebugParamsChange,
@@ -219,8 +243,14 @@ export function Map({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const scaleHostRef = useRef<HTMLDivElement>(null);
+  const mapControlsRef = useRef<HTMLDivElement>(null);
+  const controlsSpaceChangeRef = useRef(onControlsSpaceChange);
   const modeRef = useRef<AtlasMode>(mode);
   const territoryRef = useRef<AnalysisTerritory>(territory);
+  const effectiveMapView = mode === 'bikeability' && territory === 'grandGeneve' ? mapView : null;
+  const mapViewRef = useRef<AtlasMapView | null>(effectiveMapView);
+  const mapViewKey = effectiveMapView ? `${effectiveMapView.id}:${effectiveMapView.field}:${effectiveMapView.kind}` : '';
+  const binaryViewActive = effectiveMapView?.kind === 'binary';
   const selectedAttributeRef = useRef<string | null>(selectedAttribute);
   const selectedClassRef = useRef<string | null>(selectedClass);
   const colorModeRef = useRef<'linear' | 'quantile'>(colorMode);
@@ -229,6 +259,8 @@ export function Map({
   const lastTerritoryRef = useRef<AnalysisTerritory>(territory);
   const scaleRef = useRef<AtlasScale>(scale);
   const hoverSegmentRef = useRef(onHoverSegment);
+  const pinnedFeatureRef = useRef<PinnedAtlasFeature | null>(null);
+  const featurePinnedChangeRef = useRef(onFeaturePinnedChange);
   const distributionRequestRef = useRef(onDistributionRequest);
   const showLabelsRef = useRef(false);
   const showPerimeterRef = useRef(false);
@@ -256,9 +288,9 @@ export function Map({
   const corridorOverviewDataRef = useRef<{ corridors: any; mask: any } | null>(null);
   const proveloOverviewDataRef = useRef<{ shapes: any } | null>(null);
 
-  const modeConfig = MODE_CONFIGS[mode];
+  const modeConfig = getModeConfig(mode, territory);
   const theme = modeConfig.theme;
-  const attrKeys = getAttributeKeys(mode);
+  const attrKeys = getAttributeKeys(mode, territory);
   const env = import.meta.env as Record<string, string | undefined>;
   const mapboxToken = env.VITE_MAPBOX_TOKEN || '';
 
@@ -282,9 +314,24 @@ export function Map({
   const [labelsAvailable, setLabelsAvailable] = useState(true);
   const [cameraDebug, setCameraDebug] = useState<CameraState>(cameraStateRef.current);
   const [cursorDebug, setCursorDebug] = useState<{ lng: number; lat: number } | null>(null);
+  const [featurePinned, setFeaturePinned] = useState(false);
+
+  const exportContextRef = useRef({ signature: '', revision: 0 });
+  const exportContextSignature = JSON.stringify([
+    mode, territory, scale, effectiveMapView, selectedAttribute, selectedClass,
+    colorMode, colorScale, basemap, showLabels, showPerimeter,
+    showCorridorMaskOverview, proveloQualificationState
+  ]);
+  if (exportContextRef.current.signature !== exportContextSignature) {
+    exportContextRef.current = {
+      signature: exportContextSignature,
+      revision: exportContextRef.current.revision + 1
+    };
+  }
 
   modeRef.current = mode;
   territoryRef.current = territory;
+  mapViewRef.current = effectiveMapView;
   scaleRef.current = scale;
   selectedAttributeRef.current = selectedAttribute;
   selectedClassRef.current = selectedClass;
@@ -292,6 +339,8 @@ export function Map({
   colorScaleRef.current = colorScale;
   basemapRef.current = basemap;
   hoverSegmentRef.current = onHoverSegment;
+  featurePinnedChangeRef.current = onFeaturePinnedChange;
+  controlsSpaceChangeRef.current = onControlsSpaceChange;
   distributionRequestRef.current = onDistributionRequest;
   showDistributionRef.current = showDistribution;
   showLabelsRef.current = showLabels;
@@ -300,6 +349,29 @@ export function Map({
   proveloQualificationStateRef.current = proveloQualificationState;
   thresholdManifestRef.current = thresholdManifest;
   thresholdManifestLoadedRef.current = thresholdManifestLoaded;
+
+  useLayoutEffect(() => {
+    const controls = mapControlsRef.current;
+    if (!controls) return;
+    let previousSpace: number | null = null;
+    const measure = () => {
+      const space = Math.max(0, Math.ceil(window.innerHeight - controls.getBoundingClientRect().top));
+      if (space === previousSpace) return;
+      previousSpace = space;
+      controlsSpaceChangeRef.current?.(space);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(controls);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  const isBinaryView = () => mapViewRef.current?.kind === 'binary';
+  const currentIndexField = () => mapViewRef.current?.field || getModeConfig(modeRef.current, territoryRef.current).indexField;
 
   const normalizePmtilesUrl = (url: string) => {
     if (!url) return '';
@@ -577,6 +649,7 @@ export function Map({
   };
 
   const getQuantileThresholdsForAttr = (attr: string, thresholdsOverride?: number[], map: any = mapRef.current) => {
+    if (isBinaryView()) return [];
     if (thresholdsOverride && thresholdsOverride.length > 0) return thresholdsOverride;
     const precomputedThresholds = getPrecomputedThresholdsForAttr(attr, map);
     if (precomputedThresholds) return precomputedThresholds;
@@ -591,6 +664,7 @@ export function Map({
     map: any = mapRef.current,
     thresholdsOverride?: number[]
   ) => {
+    if (isBinaryView()) return undefined;
     if (thresholdsOverride && currentScale === getDisplayScale(map)) return thresholdsOverride;
 
     const precomputedThresholds = getPrecomputedThresholdsForAttr(attr, map, currentScale);
@@ -621,6 +695,7 @@ export function Map({
   };
 
   const getFreshQuantileThresholdsForAttr = (attr: string, map: any = mapRef.current) => {
+    if (isBinaryView()) return undefined;
     const precomputedThresholds = getPrecomputedThresholdsForAttr(attr, map);
     if (precomputedThresholds) return precomputedThresholds;
     if (!map) return getQuantileThresholdsForAttr(attr);
@@ -643,6 +718,7 @@ export function Map({
     currentMode: AtlasMode = mode,
     currentTerritory: AnalysisTerritory = territory
   ): AtlasScale => {
+    if (isBinaryView()) return 'segment';
     if (requestedScale !== 'segment') return requestedScale;
     if (!hasCarreau200Source(currentMode, currentTerritory)) return 'segment';
     return zoom <= SEGMENT_DETAIL_ZOOM ? 'carreau200' : 'segment';
@@ -670,9 +746,54 @@ export function Map({
       geometry: feature.geometry,
       spatial_unit: spatialUnit,
       scores: hideScores ? null : buildScoresFromProperties(properties),
+      indexScore: hideScores ? null : readMapViewValue(properties[currentIndexField()], mapViewRef.current),
       hoverNote: hideScores ? SEGMENT_MASK_HOVER_NOTE : null,
       isMasked: hideScores
     };
+  };
+
+  const updatePinnedOverlay = (map: any = mapRef.current) => {
+    if (!map) return;
+    const geometry = pinnedFeatureRef.current?.feature.geometry;
+    const data = {
+      type: 'FeatureCollection',
+      features: geometry ? [{ type: 'Feature', properties: {}, geometry }] : []
+    };
+    const source = map.getSource(PINNED_SOURCE_ID);
+    if (source) {
+      source.setData(data);
+    } else if (geometry) {
+      map.addSource(PINNED_SOURCE_ID, { type: 'geojson', data });
+    } else {
+      return;
+    }
+    for (const [index, id] of PINNED_LAYER_IDS.entries()) {
+      if (!map.getLayer(id)) {
+        map.addLayer({
+          id,
+          type: 'line',
+          source: PINNED_SOURCE_ID,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': index === 0 ? '#FFFFFF' : '#173828',
+            'line-width': index === 0 ? 7 : 3,
+            'line-opacity': index === 0 ? 0.95 : 1
+          }
+        });
+      }
+      map.moveLayer(id);
+    }
+  };
+
+  const clearPinnedFeature = (map: any = mapRef.current) => {
+    const wasPinned = pinnedFeatureRef.current !== null;
+    pinnedFeatureRef.current = null;
+    if (wasPinned) {
+      setFeaturePinned(false);
+      featurePinnedChangeRef.current?.(false);
+    }
+    if (map?.getSource(PINNED_SOURCE_ID)) updatePinnedOverlay(map);
+    hoverSegmentRef.current(null);
   };
 
   const syncCameraState = (map: any) => {
@@ -1411,6 +1532,9 @@ export function Map({
         map.moveLayer(layerId);
       }
     }
+    for (const layerId of PINNED_LAYER_IDS) {
+      if (map.getLayer(layerId)) map.moveLayer(layerId);
+    }
   };
 
   const applyScaleVisibility = (
@@ -1424,8 +1548,9 @@ export function Map({
       map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none');
     };
 
+    if (isBinaryView()) nextScale = 'segment';
     const hybridSegmentScale =
-      nextScale === 'segment' &&
+      !isBinaryView() && nextScale === 'segment' &&
       hasCarreau200Source(currentMode, currentTerritory) &&
       map.getLayer('carreau200-fill');
 
@@ -1486,7 +1611,7 @@ export function Map({
     applyScaleVisibility(map, requestedScale, currentMode, currentTerritory);
 
     if (previousDisplayScale !== nextDisplayScale) {
-      hoverSegmentRef.current(null);
+      clearPinnedFeature(map);
       const attr = activeAttribute();
       if (colorModeRef.current === 'quantile' && !getPrecomputedThresholdsForAttr(attr, map, nextDisplayScale)) {
         refreshActiveRampForMap(map);
@@ -1582,6 +1707,7 @@ export function Map({
   };
 
   const getTrackedSourceIds = (currentMode: AtlasMode = mode, currentTerritory: AnalysisTerritory = territory) => {
+    if (isBinaryView()) return ['segments'];
     const activeScale = currentScale();
     if (activeScale === 'segment') {
       const sourceIds = ['segments'];
@@ -1846,7 +1972,7 @@ export function Map({
 
     lastModeRef.current = currentMode;
     lastTerritoryRef.current = currentTerritory;
-    hoverSegmentRef.current(null);
+    clearPinnedFeature(map);
     setLabelsAvailable(true);
     setLoadingStage('initial');
     setLoadingDetail(recomputeAnalytics ? 'Préparation des sources' : 'Mise à jour des couches');
@@ -1890,6 +2016,12 @@ export function Map({
 
     const runAnalytics = () => {
       if (loadRequestRef.current !== requestId) return;
+      if (isBinaryView()) {
+        applyRamp(currentIndexField());
+        initialAnalyticsDoneRef.current = true;
+        finishLoading(requestId, 'Lecture du seuil prête');
+        return;
+      }
       if (!thresholdManifestLoadedRef.current) {
         setLoadingStage('quantiles');
         setLoadingDetail('Chargement des seuils précalculés');
@@ -2015,7 +2147,7 @@ export function Map({
   const buttonBaseStyle = (active = false, compact = false): CSSProperties => ({
     width: compact ? 34 : 40,
     height: compact ? 34 : 40,
-    borderRadius: compact ? 10 : 14,
+    borderRadius: 6,
     border: '1px solid #D8D2CA',
     background: active ? '#1A1A1A' : 'rgba(255, 255, 255, 0.94)',
     color: active ? '#FFFFFF' : '#5A5A5A',
@@ -2028,7 +2160,7 @@ export function Map({
 
   const proveloPillStyle: CSSProperties = {
     height: 40,
-    borderRadius: 999,
+    borderRadius: 6,
     border: '1px solid #D8D2CA',
     background: 'rgba(255, 255, 255, 0.94)',
     color: '#5A5A5A',
@@ -2044,7 +2176,7 @@ export function Map({
     return {
       width: 34,
       height: 32,
-      borderRadius: 999,
+      borderRadius: 6,
       border: 'none',
       background: active ? PROVELO_QUALIFICATIONS[qualification].color : 'transparent',
       color: active ? '#FFFFFF' : '#5A5A5A',
@@ -2057,7 +2189,7 @@ export function Map({
 
   const basemapSelectStyle: CSSProperties = {
     height: 40,
-    borderRadius: 14,
+    borderRadius: 6,
     border: '1px solid #D8D2CA',
     backgroundColor: 'rgba(255, 255, 255, 0.94)',
     backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'10\' height=\'6\' viewBox=\'0 0 10 6\' fill=\'none\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cpath d=\'M1 1L5 5L9 1\' stroke=\'%235A5A5A\' stroke-width=\'1.4\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/%3E%3C/svg%3E")',
@@ -2166,7 +2298,7 @@ export function Map({
         scaleElement.style.background = 'rgba(255, 255, 255, 0.94)';
         scaleElement.style.border = '1px solid #D8D2CA';
         scaleElement.style.borderTop = 'none';
-        scaleElement.style.borderRadius = '10px';
+        scaleElement.style.borderRadius = '6px';
         scaleElement.style.boxShadow = '0 1px 3px rgba(0, 0, 0, 0.08)';
         scaleElement.style.color = '#1A1A1A';
         scaleElement.style.fontFamily = 'Arial, sans-serif';
@@ -2246,6 +2378,7 @@ export function Map({
         cancelAnimationFrame(cameraAnimationFrameRef.current);
         cameraAnimationFrameRef.current = null;
       }
+      clearPinnedFeature(map);
       map.remove();
       mapRef.current = null;
       setMapLoaded(false);
@@ -2254,11 +2387,24 @@ export function Map({
   }, [basemap]);
 
   useEffect(() => {
+    clearPinnedFeature();
+  }, [mode, territory, scale, mapViewKey, clearPinnedToken]);
+
+  useEffect(() => {
     if (!mapLoaded || !mapRef.current) return;
     if (lastModeRef.current === mode && lastTerritoryRef.current === territory) return;
 
     refreshAtlasData(mapRef.current, true, mode, territory);
   }, [mapLoaded, mode, territory]);
+
+  useEffect(() => {
+    if (!mapLoaded || !mapRef.current) return;
+    const map = mapRef.current;
+    hoverSegmentRef.current(null);
+    syncScaleFromMapZoom(map, scaleRef.current, modeRef.current, territoryRef.current);
+    refreshActiveRampForMap(map);
+    reorderMapLayers(map, modeRef.current, scaleRef.current);
+  }, [mapLoaded, mapViewKey]);
 
   const handleZoomIn = () => {
     mapRef.current?.zoomIn();
@@ -2381,6 +2527,11 @@ export function Map({
   // Keyboard shortcuts for labels, perspective, north reset and perimeter.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && pinnedFeatureRef.current) {
+        event.preventDefault();
+        clearPinnedFeature();
+        return;
+      }
       const target = event.target as HTMLElement | null;
       const isEditable =
         target instanceof HTMLElement &&
@@ -2425,8 +2576,8 @@ export function Map({
     const currentSelectedAttribute = selectedAttributeRef.current;
     const currentSelectedClass = selectedClassRef.current;
     const currentMode = modeRef.current;
-    const currentModeConfig = MODE_CONFIGS[currentMode];
-    const currentClassFieldMap = getClassFieldMap(currentMode);
+    if (isBinaryView()) return currentIndexField();
+    const currentClassFieldMap = getClassFieldMap(currentMode, territoryRef.current);
 
     if (currentSelectedAttribute) {
       const parts = currentSelectedAttribute.split('.');
@@ -2436,32 +2587,39 @@ export function Map({
       return parts[0];
     }
     if (currentSelectedClass) {
-      return currentClassFieldMap[currentSelectedClass] || currentModeConfig.indexField;
+      return currentClassFieldMap[currentSelectedClass] || currentIndexField();
     }
-    return currentModeConfig.indexField;
+    return currentIndexField();
   }
 
   function colorRamp(attr: string, overrideThresholds?: number[], noDataColor?: string) {
-    const input = noDataColor
-      ? ['to-number', ['get', attr], COLOR_INPUT_FALLBACK]
-      : ['coalesce', ['to-number', ['get', attr]], 0];
+    if (isBinaryView()) return binaryColorExpression(attr, noDataColor ? SEGMENT_MASK_FIELD : undefined);
+    const deliveredScores = getModeConfig(modeRef.current, territoryRef.current).scorePolicy === 'as_delivered';
+    const effectiveNoDataColor = noDataColor || (deliveredScores ? SEGMENT_NO_DATA_COLOR : undefined);
+    const input = deliveredScores
+      ? deliveredColorInput(attr)
+      : noDataColor
+        ? ['to-number', ['get', attr], COLOR_INPUT_FALLBACK]
+        : ['coalesce', ['to-number', ['get', attr]], 0];
     const currentColorMode = colorModeRef.current;
     const palette = getColorScale(colorScaleRef.current).palette;
+    const withNoData = (expression: any[]) => {
+      if (!effectiveNoDataColor) return expression;
+      return [
+        'case',
+        ...(noDataColor ? [['boolean', ['get', SEGMENT_MASK_FIELD], false], effectiveNoDataColor] : []),
+        ['all', ['>=', input, 0], ['<=', input, 1]],
+        expression,
+        effectiveNoDataColor
+      ];
+    };
 
     if (currentColorMode === 'linear') {
       const expr: any[] = ['step', input, palette[0]];
       VALUE_THRESHOLDS.forEach((threshold, index) => {
         expr.push(threshold, palette[index + 1] || palette[palette.length - 1]);
       });
-      if (!noDataColor) return expr;
-      return [
-        'case',
-        ['boolean', ['get', SEGMENT_MASK_FIELD], false],
-        noDataColor,
-        ['all', ['>=', input, 0], ['<=', input, 1]],
-        expr,
-        noDataColor
-      ];
+      return withNoData(expr);
     }
 
     const expr: any[] = ['step', input, palette[0]];
@@ -2469,15 +2627,7 @@ export function Map({
     thresholds.forEach((threshold, index) => {
       expr.push(threshold, palette[index + 1] || palette[palette.length - 1]);
     });
-    if (!noDataColor) return expr;
-    return [
-      'case',
-      ['boolean', ['get', SEGMENT_MASK_FIELD], false],
-      noDataColor,
-      ['all', ['>=', input, 0], ['<=', input, 1]],
-      expr,
-      noDataColor
-    ];
+    return withNoData(expr);
   }
 
   function applyRampToMap(map: any, attr: string, thresholdsOverride?: number[]) {
@@ -2530,7 +2680,7 @@ export function Map({
     applyPrecomputedStatsForMap(map);
 
     const attr = activeAttribute();
-    const thresholds = colorModeRef.current === 'quantile' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
+    const thresholds = !isBinaryView() && colorModeRef.current === 'quantile' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
     applyRamp(attr, thresholds);
 
     if (showDistributionRef.current && distributionRequestRef.current) {
@@ -2565,12 +2715,14 @@ export function Map({
   });
 
   const getExportDataLayerIds = (requestedScale: AtlasScale) => {
+    if (isBinaryView()) return ['segments-layer'];
     if (requestedScale === 'zoneTrafic') return ['zones-fill'];
     if (requestedScale === 'carreau200') return ['carreau200-fill'];
     return ['segments-layer'];
   };
 
   const getExportDataSourceIds = (requestedScale: AtlasScale) => {
+    if (isBinaryView()) return ['segments'];
     if (requestedScale === 'zoneTrafic') return ['zones_trafic'];
     if (requestedScale === 'carreau200') return ['carreau200'];
     return ['segments'];
@@ -2718,7 +2870,8 @@ export function Map({
 
   const getExportFilename = () => {
     const dateStamp = new Date().toISOString().slice(0, 10);
-    return `mobilite-active-${mode}-${getScaleLabel(scale).toLowerCase()}-${dateStamp}-a3.png`;
+    const viewSuffix = mapViewRef.current ? `-${mapViewRef.current.id}` : '';
+    return `mobilite-active-${mode}${viewSuffix}-${getScaleLabel(isBinaryView() ? 'segment' : scale).toLowerCase()}-${dateStamp}-a3.png`;
   };
 
   const isAbortError = (error: unknown) => (
@@ -2782,6 +2935,12 @@ export function Map({
   };
 
   const getExportConsideredDetails = () => {
+    if (isBinaryView()) {
+      return {
+        classes: 'Seuil du modèle, pas une garantie des conditions réelles',
+        attributes: `${currentIndexField()} : atteint / non atteint ; les données absentes restent distinctes`
+      };
+    }
     if (selectedAttribute) {
       const [className, technicalName] = selectedAttribute.split('.');
       const classDef = modeConfig.classes.find((candidate) => candidate.displayName === className);
@@ -2983,6 +3142,7 @@ export function Map({
       exportMap.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none');
     };
 
+    if (isBinaryView()) requestedScale = 'segment';
     if (requestedScale === 'zoneTrafic') {
       setVisibility('segments-layer', false);
       setVisibility('segments-hit-area', false);
@@ -3056,7 +3216,7 @@ export function Map({
     const cartoucheInnerHeight = cartoucheBottom - cartoucheY;
     const now = new Date();
     const exportDate = new Intl.DateTimeFormat('fr-CH', { dateStyle: 'long' }).format(now);
-    const analysisScaleLabel = getScaleLabel(scale);
+    const analysisScaleLabel = getScaleLabel(isBinaryView() ? 'segment' : scale);
     const consideredDetails = getExportConsideredDetails();
     const [logo, ...partnerLogos] = await Promise.all([
       loadCanvasImage(ACTION_SITUEE_LOGO_URL),
@@ -3091,7 +3251,10 @@ export function Map({
       context.fillText('située', contentX, contentY + 80);
     }
 
-    const title = `Indice de ${modeConfig.title}`;
+    const view = mapViewRef.current;
+    const title = view?.kind === 'binary'
+      ? 'Seuil atteint'
+      : `Indice de ${modeConfig.title}${view ? ` · ${view.label}` : ''}`;
     context.fillStyle = '#111111';
     context.font = '700 40px Arial, sans-serif';
     context.fillText(title, mainX, contentY + 32);
@@ -3099,13 +3262,20 @@ export function Map({
     context.font = '400 22px Arial, sans-serif';
     context.fillStyle = '#4A4A4A';
     const detailY = contentY + 82;
-    const cartoucheDetailLines = [
-      { text: `Indicateur : ${modeConfig.title}`, maxLines: 1 },
+    const detailRows = view?.kind === 'binary' ? [
+      { text: `Indicateur : Seuil atteint (${currentIndexField()})`, maxLines: 1 },
+      { text: `Échelle d’analyse : ${analysisScaleLabel}`, maxLines: 1 },
+      { text: 'Lecture : seuil atteint ou non atteint selon le modèle.', maxLines: 1 },
+      { text: 'Le résultat du modèle ne garantit pas les conditions réelles de déplacement.', maxLines: 2 },
+      { text: `Fond de carte : ${getBasemapLabel(basemap)}`, maxLines: 1 }
+    ] : [
+      { text: `Indicateur : ${view?.label || modeConfig.title} (${activeAttribute()})`, maxLines: 1 },
       { text: `Échelle d’analyse : ${analysisScaleLabel}`, maxLines: 1 },
       { text: `Classes considérées : ${consideredDetails.classes}`, maxLines: 1 },
       { text: `Attributs considérés : ${consideredDetails.attributes}`, maxLines: 2 },
       { text: `Fond de carte : ${getBasemapLabel(basemap)}`, maxLines: 1 }
-    ].flatMap(({ text, maxLines }) => {
+    ];
+    const cartoucheDetailLines = detailRows.flatMap(({ text, maxLines }) => {
       const wrappedLines = wrapCanvasText(context, text, mainWidth);
       const visibleLines = (wrappedLines.length > 0 ? wrappedLines : [text]).slice(0, maxLines);
       if (wrappedLines.length > maxLines && visibleLines.length > 0) {
@@ -3143,6 +3313,22 @@ export function Map({
       context.fillText(line, sideX, contentY + 166 + index * 29);
     });
 
+    if (view?.kind === 'binary') {
+      context.font = '400 21px Arial, sans-serif';
+      const categories = [
+        { label: 'Non atteint', color: BINARY_VIEW_COLORS.unmet },
+        { label: 'Atteint', color: BINARY_VIEW_COLORS.met },
+        { label: 'Sans donnée', color: BINARY_VIEW_COLORS.noData }
+      ];
+      categories.forEach((category, index) => {
+        const x = sideX + index * 330;
+        context.fillStyle = category.color;
+        context.fillRect(x, contentY + 282, 30, 22);
+        context.fillStyle = '#333333';
+        context.fillText(category.label, x + 42, contentY + 302);
+      });
+    }
+
     context.strokeStyle = '#000000';
     context.lineWidth = 6;
     context.strokeRect(border / 2, border / 2, pageWidth - border, pageHeight - border);
@@ -3170,10 +3356,24 @@ export function Map({
     if (!map || isExporting) return;
 
     setIsExporting(true);
+    const exportRevision = exportContextRef.current.revision;
+    const contextChangedMessage = 'L’export PNG a été annulé car la lecture ou les réglages de la carte ont changé pendant sa préparation. Relancez l’export depuis la vue souhaitée.';
+    const assertExportContextUnchanged = () => {
+      if (exportContextRef.current.revision !== exportRevision) {
+        const error = new Error(contextChangedMessage);
+        error.name = 'ExportContextChangedError';
+        throw error;
+      }
+    };
     const filename = getExportFilename();
     const saveChoice = await resolveExportSaveChoice(filename);
     if (saveChoice.type === 'cancelled') {
       setIsExporting(false);
+      return;
+    }
+    if (exportContextRef.current.revision !== exportRevision) {
+      setIsExporting(false);
+      window.alert(contextChangedMessage);
       return;
     }
 
@@ -3241,14 +3441,20 @@ export function Map({
       }
       await waitForMapIdle(exportMap, 8000);
 
+      assertExportContextUnchanged();
       const exportCanvas = await composeA3ExportCanvas(exportMap.getCanvas(), sourceCamera, exportCamera);
       const { blob } = await canvasToSizeAwarePngBlob(exportCanvas);
       if (!blob) throw new Error('Impossible de générer le PNG.');
 
+      assertExportContextUnchanged();
       await savePngBlob(blob, filename, saveChoice);
     } catch (error) {
-      console.error(error);
-      window.alert("L’export PNG n’a pas pu être généré. Le fond de carte ou certaines tuiles peuvent bloquer l’export canvas.");
+      if (error instanceof Error && error.name === 'ExportContextChangedError') {
+        window.alert(contextChangedMessage);
+      } else {
+        console.error(error);
+        window.alert("L’export PNG n’a pas pu être généré. Le fond de carte ou certaines tuiles peuvent bloquer l’export canvas.");
+      }
     } finally {
       exportMap?.remove();
       exportContainer.remove();
@@ -3261,6 +3467,7 @@ export function Map({
   }
 
   function computeDistribution(attrOverride?: string, thresholdsOverride?: number[]): DistributionData | null {
+    if (isBinaryView()) return null;
     if (!mapRef.current || !mapLoaded) return null;
     const map = mapRef.current;
     const attr = attrOverride || activeAttribute();
@@ -3379,7 +3586,7 @@ export function Map({
   }, [mapLoaded, scale, mode, territory, attributeStats]);
 
   useEffect(() => {
-    if (scale === 'segment') return;
+    if (scale === 'segment' || isBinaryView()) return;
     displayScaleRef.current = scale;
     hoverSegmentRef.current(null);
   }, [scale]);
@@ -3463,7 +3670,7 @@ export function Map({
     if (!mapLoaded || !mapRef.current) return;
     const map = mapRef.current;
     const attr = activeAttribute();
-    const thresholds = colorModeRef.current === 'quantile' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
+    const thresholds = !isBinaryView() && colorModeRef.current === 'quantile' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
     applyRamp(attr, thresholds);
 
     if (!showDistributionRef.current) return;
@@ -3476,16 +3683,11 @@ export function Map({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [mapLoaded, selectedAttribute, selectedClass, mode, scale, colorMode, colorScale, showDistribution, quantileMap, thresholdManifest]);
+  }, [mapLoaded, selectedAttribute, selectedClass, mode, territory, scale, colorMode, colorScale, showDistribution, quantileMap, thresholdManifest]);
 
   function buildScoresFromProperties(props: Record<string, unknown>): AtlasScores {
-    const normalizeValue = (rawValue: unknown, attrName: string): number => {
-      const value = toNumeric(rawValue);
-      if (value === null) return 0;
-      const stats = attributeStats[attrName];
-      if (!stats || stats.max <= stats.min) return Math.max(0, Math.min(1, value));
-      return Math.max(0, Math.min(1, (value - stats.min) / (stats.max - stats.min)));
-    };
+    const normalizeValue = (rawValue: unknown, attrName: string): AtlasScoreValue =>
+      readPanelScore(rawValue, attributeStats[attrName], modeConfig.scorePolicy);
 
     return Object.fromEntries(
       modeConfig.classes.map((classDef) => [
@@ -3504,7 +3706,7 @@ export function Map({
     );
   }
 
-  // Hover interaction (segments and polygons)
+  // Hover and pinned selection share the same hit-test, including active masks.
   useEffect(() => {
     if (!mapLoaded || !mapRef.current) return;
     const map = mapRef.current;
@@ -3517,49 +3719,50 @@ export function Map({
       });
     };
 
-    const onMove = (event: any) => {
-      if (event.lngLat) {
-        queueCursorUpdate(event.lngLat.lng, event.lngLat.lat);
-      }
+    const featureAtPoint = (point: any) => {
       if (mode === 'bikeability' && showCorridorMaskOverviewRef.current && map.getLayer('corridors-overview-hit-area')) {
-        const corridorFeatures = map.queryRenderedFeatures(event.point, { layers: ['corridors-overview-hit-area'] });
-        if (!corridorFeatures.length) {
-          hoverSegmentRef.current(null);
-          map.getCanvas().style.cursor = '';
-          return;
-        }
+        const corridorFeatures = map.queryRenderedFeatures(point, { layers: ['corridors-overview-hit-area'] });
+        if (!corridorFeatures.length) return null;
       }
       if (mode === 'bikeability' && hasActiveProveloQualifications() && map.getLayer('provelo-overview-hit-area')) {
-        const proveloFeatures = map.queryRenderedFeatures(event.point, { layers: ['provelo-overview-hit-area'] });
-        if (!proveloFeatures.length) {
-          hoverSegmentRef.current(null);
-          map.getCanvas().style.cursor = '';
-          return;
-        }
+        const proveloFeatures = map.queryRenderedFeatures(point, { layers: ['provelo-overview-hit-area'] });
+        if (!proveloFeatures.length) return null;
       }
-      const displayScale = getScaleForZoom(map.getZoom(), scale);
+      const displayScale = getScaleForZoom(map.getZoom(), scaleRef.current, modeRef.current, territoryRef.current);
       const layerId = displayScale === 'segment' ? 'segments-hit-area' : displayScale === 'carreau200' ? 'carreau200-fill' : 'zones-fill';
-      if (!map.getLayer(layerId)) {
-        hoverSegmentRef.current(null);
-        map.getCanvas().style.cursor = '';
-        return;
-      }
-      const features = map.queryRenderedFeatures(event.point, { layers: [layerId] });
+      if (!map.getLayer(layerId)) return null;
+      const features = map.queryRenderedFeatures(point, { layers: [layerId] });
       const feature = features[0];
       const normalizedFeature = feature
         ? normalizeFeatureToDomainObject(feature, displayScale === 'segment' ? 'segment' : 'carreau200')
         : null;
-      if (normalizedFeature) {
-        hoverSegmentRef.current(normalizedFeature);
-        map.getCanvas().style.cursor = normalizedFeature.isMasked ? 'not-allowed' : 'pointer';
-      } else {
-        hoverSegmentRef.current(null);
-        map.getCanvas().style.cursor = '';
+      return normalizedFeature ? { key: featureSelectionKey(feature, displayScale), feature: normalizedFeature } : null;
+    };
+
+    const onMove = (event: any) => {
+      if (event.lngLat) queueCursorUpdate(event.lngLat.lng, event.lngLat.lat);
+      const candidate = featureAtPoint(event.point);
+      if (!pinnedFeatureRef.current) {
+        hoverSegmentRef.current(candidate?.feature ?? null);
       }
+      map.getCanvas().style.cursor = candidate?.feature.isMasked ? 'not-allowed' : candidate ? 'pointer' : '';
+    };
+
+    const onClick = (event: any) => {
+      const candidate = featureAtPoint(event.point);
+      if (!candidate || candidate.key === pinnedFeatureRef.current?.key) {
+        clearPinnedFeature(map);
+        return;
+      }
+      pinnedFeatureRef.current = candidate;
+      setFeaturePinned(true);
+      featurePinnedChangeRef.current?.(true);
+      hoverSegmentRef.current(candidate.feature);
+      updatePinnedOverlay(map);
     };
 
     const onLeave = () => {
-      hoverSegmentRef.current(null);
+      if (!pinnedFeatureRef.current) hoverSegmentRef.current(null);
       map.getCanvas().style.cursor = '';
       cursorPositionRef.current = null;
       if (cursorAnimationFrameRef.current !== null) {
@@ -3569,17 +3772,20 @@ export function Map({
       setCursorDebug(null);
     };
 
+    map.getCanvas().setAttribute('aria-describedby', 'atlas-map-selection-hint');
     map.on('mousemove', onMove);
+    map.on('click', onClick);
     map.getCanvas().addEventListener('mouseleave', onLeave);
     return () => {
       map.off('mousemove', onMove);
+      map.off('click', onClick);
       map.getCanvas().removeEventListener('mouseleave', onLeave);
       if (cursorAnimationFrameRef.current !== null) {
         cancelAnimationFrame(cursorAnimationFrameRef.current);
         cursorAnimationFrameRef.current = null;
       }
     };
-  }, [mapLoaded, scale, mode, attributeStats]);
+  }, [mapLoaded, scale, mode, territory, modeConfig, mapViewKey, attributeStats]);
 
   const formatCoordinate = (value: number) => value.toFixed(5);
   const formatAngle = (value: number) => value.toFixed(1);
@@ -3634,161 +3840,194 @@ export function Map({
 
       <div ref={mapContainerRef} className="absolute inset-0 w-full h-full" style={{ minHeight: '100vh' }} />
 
-      <div className="map-controls absolute z-10 pointer-events-auto">
-        <div className="map-controls-row">
-          <button
-            onClick={() => handleExportA3Png()}
-            style={{
-              ...buttonBaseStyle(isExporting),
-              opacity: isExporting ? 0.72 : 1,
-              cursor: isExporting ? 'wait' : 'pointer'
-            }}
-            disabled={isExporting}
-            title={isExporting ? 'Export A3 en cours' : 'Exporter la carte en PNG A3'}
-            aria-label="Exporter la carte en PNG A3"
-          >
-            <Download className="w-4 h-4" />
-          </button>
-          <button onClick={handleZoomIn} style={buttonBaseStyle()} title="Zoom avant">
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button onClick={handleZoomOut} style={buttonBaseStyle()} title="Zoom arrière">
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <button onClick={handleResetView} style={buttonBaseStyle()} title="Recentrer">
-            <Maximize2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleTogglePerspective}
-            className="map-secondary-control"
-            style={buttonBaseStyle(isPerspective)}
-            title="Perspective / orientation (O)"
-            aria-pressed={isPerspective}
-          >
-            <Box className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setShowLabels((previous) => !previous)}
-            className="map-secondary-control"
-            style={{
-              ...buttonBaseStyle(showLabels),
-              opacity: labelsAvailable ? 1 : 0.58,
-              fontFamily: 'Arial, sans-serif',
-              fontSize: 14,
-              fontWeight: 700
-            }}
-            title="Afficher les noms (T)"
-            aria-pressed={showLabels}
-          >
-            T
-          </button>
-          <button
-            onClick={() => setShowPerimeter((previous) => !previous)}
-            className="map-secondary-control"
-            style={{
-              ...buttonBaseStyle(showPerimeter),
-              fontFamily: 'Arial, sans-serif',
-              fontSize: 14,
-              fontWeight: 700
-            }}
-            title="Afficher / masquer la frontière cantonale (F)"
-            aria-pressed={showPerimeter}
-          >
-            F
-          </button>
-          {mode === 'bikeability' && (
-            <button
-              onClick={handleToggleCorridorMaskOverview}
-              className="map-secondary-control"
-              style={{
-                ...buttonBaseStyle(showCorridorMaskOverview),
-                fontFamily: 'Arial, sans-serif',
-                fontSize: 14,
-                fontWeight: 700
-              }}
-              title="Afficher / masquer le corridor mask d'ensemble (C)"
-              aria-pressed={showCorridorMaskOverview}
-            >
-              C
-            </button>
-          )}
-          {mode === 'bikeability' && (
-            <div
-              className="map-secondary-control"
-              style={proveloPillStyle}
-              role="group"
-              aria-label="Filtres PROVELO"
-            >
-              <button
-                onClick={() => handleToggleProveloQualification('rustineDor')}
-                style={proveloPillButtonStyle('rustineDor')}
-                title="Afficher / masquer les Rustines d'or PROVELO"
-                aria-label="Afficher / masquer les Rustines d'or PROVELO"
-                aria-pressed={proveloQualificationState.rustineDor}
-              >
-                <Star className="w-4 h-4" />
+      <div ref={mapControlsRef} className="map-controls atlas-map-controls absolute z-10 pointer-events-auto">
+        <div className="atlas-map-controls-groups">
+          <div className="atlas-map-control-group" role="group" aria-label="Navigation">
+            <span className="atlas-map-control-label">Navigation</span>
+            <div className="atlas-map-control-buttons">
+              <button onClick={handleZoomIn} style={buttonBaseStyle()} title="Zoom avant" aria-label="Zoom avant">
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button onClick={handleZoomOut} style={buttonBaseStyle()} title="Zoom arrière" aria-label="Zoom arrière">
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <button onClick={handleResetView} style={buttonBaseStyle()} title="Recentrer" aria-label="Recentrer">
+                <Maximize2 className="w-3.5 h-3.5" />
               </button>
               <button
-                onClick={() => handleToggleProveloQualification('pneuCreuve')}
-                style={proveloPillButtonStyle('pneuCreuve')}
-                title="Afficher / masquer les Pneus crevés PROVELO"
-                aria-label="Afficher / masquer les Pneus crevés PROVELO"
-                aria-pressed={proveloQualificationState.pneuCreuve}
+                onClick={handleTogglePerspective}
+                className="map-secondary-control"
+                style={buttonBaseStyle(isPerspective)}
+                title="Perspective / orientation (O)"
+                aria-label="Perspective et orientation"
+                aria-pressed={isPerspective}
               >
-                <CircleSlash className="w-4 h-4" />
+                <Box className="w-4 h-4" />
+              </button>
+              <button
+                onClick={handleResetNorth}
+                className="map-secondary-control"
+                style={buttonBaseStyle(!isNorthAligned)}
+                title="Remettre le nord en haut (N)"
+                aria-label="Remettre le nord en haut"
+                aria-pressed={!isNorthAligned}
+              >
+                <Compass className="w-4 h-4" style={{ transform: `rotate(${-bearing}deg)` }} />
               </button>
             </div>
+          </div>
+          <div className="atlas-map-control-group" role="group" aria-label="Fond et couleurs">
+            <span className="atlas-map-control-label">Fond et couleurs</span>
+            <div className="atlas-map-control-buttons">
+              <select
+                value={basemap}
+                onChange={(event) => handleBasemapChange(event.target.value as BasemapMode)}
+                className="map-basemap-select"
+                style={basemapSelectStyle}
+                title="Fond de carte"
+                aria-label="Fond de carte"
+              >
+                <option value="voyager">Voyager</option>
+                <option value="openFreeMap3d">3D bâtiments</option>
+                <option value="swissLight">Swisstopo</option>
+                <option value="swissImagery">Satellite</option>
+                <option value="none">Sans fond</option>
+              </select>
+              {!binaryViewActive && <div
+                className="map-secondary-control map-palette-select-wrap"
+                style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto' }}
+              >
+                <Palette
+                  className="w-3.5 h-3.5"
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    left: 12,
+                    color: '#5A5A5A',
+                    pointerEvents: 'none'
+                  }}
+                />
+                <select
+                  value={colorScale}
+                  onChange={(event) => handleColorScaleChange(event.target.value as AtlasColorScale)}
+                  className="map-palette-select"
+                  style={paletteSelectStyle}
+                  title="Échelle de couleur"
+                  aria-label="Échelle de couleur"
+                >
+                  {COLOR_SCALE_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>}
+            </div>
+          </div>
+          <div className="atlas-map-control-group" role="group" aria-label="Couches">
+            <span className="atlas-map-control-label">Couches</span>
+            <div className="atlas-map-control-buttons">
+              <button
+                onClick={() => setShowLabels((previous) => !previous)}
+                className="map-secondary-control"
+                style={{
+                  ...buttonBaseStyle(showLabels),
+                  opacity: labelsAvailable ? 1 : 0.58,
+                  fontFamily: 'Arial, sans-serif',
+                  fontSize: 14,
+                  fontWeight: 700
+                }}
+                title="Afficher les noms (T)"
+                aria-label="Afficher les noms"
+                aria-pressed={showLabels}
+              >
+                T
+              </button>
+              <button
+                onClick={() => setShowPerimeter((previous) => !previous)}
+                className="map-secondary-control"
+                style={{
+                  ...buttonBaseStyle(showPerimeter),
+                  fontFamily: 'Arial, sans-serif',
+                  fontSize: 14,
+                  fontWeight: 700
+                }}
+                title="Afficher / masquer la frontière cantonale (F)"
+                aria-label="Afficher la frontière cantonale"
+                aria-pressed={showPerimeter}
+              >
+                F
+              </button>
+              {mode === 'bikeability' && (
+                <button
+                  onClick={handleToggleCorridorMaskOverview}
+                  className="map-secondary-control"
+                  style={{
+                    ...buttonBaseStyle(showCorridorMaskOverview),
+                    fontFamily: 'Arial, sans-serif',
+                    fontSize: 14,
+                    fontWeight: 700
+                  }}
+                  title="Afficher / masquer le corridor mask d'ensemble (C)"
+                  aria-label="Afficher les corridors d’ensemble"
+                  aria-pressed={showCorridorMaskOverview}
+                >
+                  C
+                </button>
+              )}
+              {mode === 'bikeability' && (
+                <div
+                  className="map-secondary-control"
+                  style={proveloPillStyle}
+                  role="group"
+                  aria-label="Filtres PROVELO"
+                >
+                  <button
+                    onClick={() => handleToggleProveloQualification('rustineDor')}
+                    style={proveloPillButtonStyle('rustineDor')}
+                    title="Afficher / masquer les Rustines d'or PROVELO"
+                    aria-label="Afficher / masquer les Rustines d'or PROVELO"
+                    aria-pressed={proveloQualificationState.rustineDor}
+                  >
+                    <Star className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleToggleProveloQualification('pneuCreuve')}
+                    style={proveloPillButtonStyle('pneuCreuve')}
+                    title="Afficher / masquer les Pneus crevés PROVELO"
+                    aria-label="Afficher / masquer les Pneus crevés PROVELO"
+                    aria-pressed={proveloQualificationState.pneuCreuve}
+                  >
+                    <CircleSlash className="w-4 h-4" />
+                  </button>
+            </div>
           )}
-          <button
-            onClick={handleResetNorth}
-            className="map-secondary-control"
-            style={buttonBaseStyle(!isNorthAligned)}
-            title="Remettre le nord en haut (N)"
-            aria-pressed={!isNorthAligned}
-          >
-            <Compass className="w-4 h-4" style={{ transform: `rotate(${-bearing}deg)` }} />
-          </button>
-          <select
-            value={basemap}
-            onChange={(event) => handleBasemapChange(event.target.value as BasemapMode)}
-            className="map-basemap-select"
-            style={basemapSelectStyle}
-            title="Fond de carte"
-          >
-            <option value="voyager">Voyager</option>
-            <option value="openFreeMap3d">3D bâtiments</option>
-            <option value="swissLight">Swisstopo</option>
-            <option value="swissImagery">Satellite</option>
-            <option value="none">Sans fond</option>
-          </select>
-          <div
-            className="map-secondary-control map-palette-select-wrap"
-            style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto' }}
-          >
-            <Palette
-              className="w-3.5 h-3.5"
-              aria-hidden="true"
+            </div>
+          </div>
+          <div className="atlas-map-export-control">
+            <button
+              onClick={() => handleExportA3Png()}
               style={{
-                position: 'absolute',
-                left: 12,
-                color: '#5A5A5A',
-                pointerEvents: 'none'
+                ...buttonBaseStyle(isExporting),
+                width: 92,
+                gap: 6,
+                opacity: isExporting ? 0.72 : 1,
+                cursor: isExporting ? 'wait' : 'pointer'
               }}
-            />
-            <select
-              value={colorScale}
-              onChange={(event) => handleColorScaleChange(event.target.value as AtlasColorScale)}
-              className="map-palette-select"
-              style={paletteSelectStyle}
-              title="Échelle de couleur"
-              aria-label="Échelle de couleur"
+              disabled={isExporting}
+              title={isExporting ? 'Export A3 en cours' : 'Exporter la carte en PNG A3'}
+              aria-label="Exporter la carte en PNG A3"
             >
-              {COLOR_SCALE_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              <Download className="w-4 h-4" />
+              <span>Exporter</span>
+            </button>
+          </div>
+        </div>
+        <div className="atlas-map-control-footer">
+          <div id="atlas-map-selection-hint" className="atlas-map-selection-hint" role="status" aria-live="polite">
+            {featurePinned
+              ? 'Objet épinglé. Recliquez sur cet objet, dans le vide ou appuyez sur Échap pour libérer.'
+              : 'Cliquez sur un objet pour figer ses valeurs.'}
           </div>
           <div
             ref={scaleHostRef}

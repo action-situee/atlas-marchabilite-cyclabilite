@@ -1,0 +1,23 @@
+[
+  {
+    "id": "classic",
+    "label": "Classique",
+    "field": "bike_index",
+    "kind": "score",
+    "description": "Attributs pondérés, puis moyenne des classes."
+  },
+  {
+    "id": "hierarchised",
+    "label": "Hiérarchisé",
+    "field": "bike_index_hierarchised",
+    "kind": "score",
+    "description": "Priorité aux conditions minimales du modèle, puis aux autres attributs."
+  },
+  {
+    "id": "threshold",
+    "label": "Seuil atteint",
+    "field": "seuil_atteint",
+    "kind": "binary",
+    "description": "Indique si les conditions minimales du modèle sont atteintes. Ne constitue pas une garantie de sécurité."
+  }
+]

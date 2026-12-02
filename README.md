@@ -1,156 +1,143 @@
+# Atlas Marchabilité et Cyclabilité
 
-  # Atlas Marchabilité & Cyclabilité
+Application React, TypeScript, Vite et MapLibre GL de restitution des indices de mobilité active du Grand Genève et du Canton de Genève. Les données cartographiques sont préparées en amont, converties en PMTiles et consultées à trois échelles : rue, grille de 200 m et secteur.
 
-  This is the app for the Marchabilité & Cyclabilité atlas. It now includes a simple, efficient data tiling pipeline using GDAL, Tippecanoe and PMTiles, and supports serving via Martin or directly from static PMTiles.
+## Démarrage local
 
-  ## Quick start (local)
+Avec les dépendances et les tuiles déjà présentes, lancer uniquement le serveur :
 
-  - Install dependencies:
-    - `npm i`
-  - Put your walkability parquet in `data_raw/walkability/AggloGG/` and `data_raw/walkability/CantonGE/`
-  - Put your bikeability parquet in `data_raw/cyclability/AggloGG/` and `data_raw/cyclability/CantonGE/`
-  - Build tiles:
-    - Native toolchain: `npm run tile`
-    - Or Docker toolchain: `bash ./tiling/make_tiles_docker.sh`
-  - Run the app: `npm run dev` (http://localhost:5173)
-  - Tiles server (TileJSON) required: `npm run martin` (http://localhost:3000)
+```sh
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
 
-  By default the app reads:
-  - walkability: `public/tiles/walk_agglo_segment.pmtiles`
-  - bikeability: `public/tiles/bike_agglo_segment.pmtiles`
+Ouvrir `/cyclabilite` ou `/marchabilite` sur l'URL retournée par Vite, dans le navigateur intégré à Codex. L'ouverture automatique du navigateur système est désactivée. Si le port est occupé, vérifier d'abord le serveur existant.
 
-  You can switch to Martin (TileJSON) via the mode-specific env vars documented below.
+Pour une première installation des dépendances :
 
-  ## Data → Tiles pipeline
+```sh
+npm ci
+```
 
-  See `tiling/README.md` for full details. In short, the pipeline does:
-  1) Reproject Parquet to WGS84 (EPSG:4326) if needed
-  2) Export to NDJSON (GeoJSON Sequence)
-  3) Tippecanoe → `.mbtiles` (layer name `walknet`)
-  4) PMTiles convert → `.pmtiles` into `public/tiles/`
+Le workflow du dépôt utilise Node.js 20. Les tuiles PMTiles peuvent être servies directement par Vite depuis `public/tiles/` : Martin n'est pas nécessaire dans cette configuration. Les fonds de carte et le logo utilisent des services externes ; un serveur local ne constitue pas un fonctionnement hors ligne.
 
-  ### End-to-end rebuild (after data or folder moves)
+## Répartition des fichiers
 
-  If you have updated data and/or moved this repository, follow these steps to fully rebuild tiles and confirm the app:
+| Emplacement | Rôle |
+| --- | --- |
+| `catalogs/` | Quatre tables CSV autonomes, les vues JSON vélo/GG et leurs lecteurs communs. |
+| `src/config/catalogs.ts` | Import des CSV et des vues JSON dans l'application. |
+| `src/config/modes.ts` | Thèmes, sources cartographiques et résolution de la configuration du couple indice/territoire. |
+| `src/components/AppHeader.tsx` | Organisation des choix d'analyse et mesure de la hauteur de l'en-tête. |
+| `src/components/Map.tsx` | Carte, couleurs, interactions et lecture des propriétés. |
+| `src/components/MapControls.css` | Groupes de commandes cartographiques et adaptation aux écrans. |
+| `src/components/AttributePanel.tsx` | Classes, attributs, légende et distribution du panneau droit. |
+| `data_raw/` | Données géographiques sources, locales et exclues de Git. |
+| `data_tiles/` | Fichiers intermédiaires, locaux et exclus de Git. |
+| `public/tiles/` | PMTiles locales ; les fichiers de tuiles sont exclus de Git. |
+| `public/data/attribute_thresholds.json` | Seuils et statistiques précalculés, versionnés. |
+| `build/` | Résultat du build, exclu de Git. |
 
-  - Clean old artifacts (optional but recommended):
-    ```sh
-    rm -rf data_tiles/* public/tiles/*.pmtiles
-    ```
-  - Make sure your raw files are in the current folder structure:
-    ```
-    data_raw/walkability/AggloGG/
-    data_raw/walkability/CantonGE/
-    data_raw/cyclability/AggloGG/
-    data_raw/cyclability/CantonGE/
-    ```
-  - Rebuild tiles (choose ONE):
-    - Native:
-      ```sh
-      npm run tile
-      ```
-    - Docker:
-      ```sh
-      bash ./tiling/make_tiles_docker.sh
-      ```
-  - Verify these files were created:
-    - `public/tiles/walk_agglo_segment.pmtiles`
-    - `public/tiles/walk_agglo_carreau200.pmtiles`
-    - `public/tiles/walk_agglo_infracommunal.pmtiles`
-    - `public/tiles/walk_canton_segment.pmtiles`
-    - `public/tiles/walk_canton_carreau200.pmtiles`
-    - `public/tiles/walk_canton_infracommunal.pmtiles`
-    - `public/tiles/bike_agglo_segment.pmtiles`
-    - `public/tiles/bike_agglo_carreau200.pmtiles`
-    - `public/tiles/bike_agglo_infracommunal.pmtiles`
-    - `public/tiles/bike_canton_segment.pmtiles`
-    - `public/tiles/bike_canton_carreau200.pmtiles`
-    - `public/tiles/bike_canton_infracommunal.pmtiles`
-    - `public/tiles/canton_perimeter.pmtiles`
-  - Start the app locally:
-    ```sh
-    npm run dev
-    ```
-  - Start Martin (TileJSON) alongside the app (required):
-    ```sh
-    # Default port 3000
-    npm run martin
-    # Or choose a different port if 3000 is busy
-    PORT=3001 npm run martin
-    ```
-    Or run Martin via Docker (one-liner, recommended):
-    ```sh
-    # Terminal 1: Martin server
-    docker run --rm -p 3001:3000 -v "$PWD/public/tiles:/tiles:ro" ghcr.io/maplibre/martin:latest /tiles
-    # Note: Newer images expect the tiles directory as a positional arg ("/tiles")
-    # If your image uses the legacy flag, use: ghcr.io/maplibre/martin:latest --dir /tiles
-    ```
-    Then set in `.env.local`:
-    ```sh
-    VITE_TILEJSON_WALKNET=http://localhost:3001/walk_agglo_segment
-    VITE_WALK_SOURCE_LAYER=walknet
-  ```
+Les dossiers `cyclability/AggloGG`, `cyclability/CantonGE`, `walkability/AggloGG` et `walkability/CantonGE` sont utilisés dans `catalogs/` et `data_raw/`. Les identifiants internes de l'application sont `bikeability`/`walkability` et `grandGeneve`/`cantonGeneve`.
 
-### Switching between PMTiles and Martin
+## Catalogues et panneau droit
 
-  - PMTiles (walkability): ensure `public/tiles/walk_agglo_segment.pmtiles` exists or set `VITE_PM_TILES_URL` / `VITE_PM_TILES_WALK_SEGMENT`
-  - PMTiles (bikeability): ensure `public/tiles/bike_agglo_segment.pmtiles` exists or set `VITE_PM_TILES_BIKE_SEGMENT`
-  - Martin (walkability): set `VITE_TILEJSON_WALKNET=http://localhost:3000/walk_agglo_segment` and `VITE_WALK_SOURCE_LAYER=walknet`
-  - Martin (bikeability): set `VITE_TILEJSON_BIKE_SEGMENT=http://localhost:3000/bike_agglo_segment` and `VITE_BIKE_SOURCE_LAYER=bikenet`
+Les libellés, champs, classes, couleurs de classes, ordres et disponibilités se modifient dans le CSV correspondant, selon le [schéma des catalogues](catalogs/README.md). La carte, le panneau, le radar, la fenêtre d'information et le calcul des seuils utilisent ces tables.
 
-  Create a `.env.local` in repo root to override these during development.
+```sh
+npm run catalogs:check
+npm test
+```
 
-  ## Configuration
+Les métadonnées documentaires sont distinctes des scores calculés en amont. Modifier un poids documentaire ne recalcule pas l'indice. Les métadonnées inconnues restent à compléter ; `available` ne prouve pas l'inclusion dans le calcul scientifique.
 
-  - Create `.env.local` for local overrides (not committed)
-  - PMTiles walkability: `VITE_PM_TILES_URL=/tiles/walk_agglo_segment.pmtiles`
-  - PMTiles bikeability: `VITE_PM_TILES_BIKE_SEGMENT=/tiles/bike_agglo_segment.pmtiles`
-  - PMTiles perimeter overlay: `VITE_PM_TILES_PERIMETER=/tiles/canton_perimeter.pmtiles`
-  - Martin walkability: `VITE_TILEJSON_WALKNET=http://localhost:3000/walk_agglo_segment`
-  - Martin bikeability: `VITE_TILEJSON_BIKE_SEGMENT=http://localhost:3000/bike_agglo_segment`
-  - Martin perimeter overlay: `VITE_TILEJSON_PERIMETER=http://localhost:3000/canton_perimeter`
-  - Layer names expected by the app: `VITE_WALK_SOURCE_LAYER=walknet`, `VITE_BIKE_SOURCE_LAYER=bikenet`
-  - Public canonical URL for SEO files: `VITE_SITE_URL=https://active.situee.ch`
+La politique `score_policy` du catalogue définit la restitution des valeurs. Pour vélo/GG, `as_delivered` affiche directement les scores livrés ; la carte et la pastille Score suivent le champ de lecture choisi, avec `bike_index_hierarchised` par défaut. Les trois autres catalogues conservent le comportement `legacy_minmax` : renormalisation du panneau et moyenne des classes dans l'en-tête. Voir le [document de design](design.md).
 
-  ## Deploy on Cloudflare
+### Trois lectures pour la cyclabilité GG
 
-  Recommended setup:
-  - Cloudflare Pages for the app (connect your GitHub repo; framework preset: Vite)
-  - Cloudflare R2 for the `.pmtiles` (public bucket)
+Depuis l'évolution du 2 décembre 2026, trois boutons exclusifs, proposés uniquement en cyclabilité/Grand Genève, lisent les champs définis dans [map_views.json](catalogs/cyclability/AggloGG/map_views.json) :
 
-  Steps:
-  1) Upload your `walk_agglo_segment.pmtiles` to R2 (public)
-  2) In Cloudflare Pages Project → Environment Variables, set `VITE_PM_TILES_URL` to your R2 public URL
-  3) Set `VITE_SITE_URL=https://active.situee.ch` before indexing the site
-  4) Each push to `master` (or your chosen branch) will build and deploy
+- Classique : `bike_index`, attributs pondérés, puis moyenne des classes.
+- Hiérarchisé, lecture par défaut : `bike_index_hierarchised`, priorité aux conditions minimales du modèle, puis aux autres attributs.
+- Seuil atteint : `seuil_atteint`, lecture binaire des conditions minimales du modèle. Ce seuil ne garantit pas à lui seul la sécurité réelle d'un trajet.
 
-  SEO and indexing:
-  - `npm run build` generates route-specific HTML for `/`, `/marchabilite`, and `/cyclabilite`
-  - `robots.txt` and `sitemap.xml` are generated in `build/` from `VITE_SITE_URL`
-  - Submit `${VITE_SITE_URL}/sitemap.xml` in Google Search Console after deployment
-  - Keep clean URLs (`/marchabilite`, `/cyclabilite`) as the public links; legacy hash URLs redirect client-side
+Ces valeurs sont livrées et ne sont pas recalculées par l'interface. La vue Seuil atteint est limitée aux tronçons : les valeurs agrégées sur grille et secteurs peuvent être fractionnaires. Dans cette vue, Quartier et Secteur sont temporairement désactivés, la grille hybride n'est pas utilisée et la palette vert/brun/gris est fixe. La légende et l'export s'adaptent à la lecture choisie. Voir [design.md](design.md) et [la note de livraison](docs/livraisons/2026-12-02-cyclabilite-gg.md).
 
-  Optional GitHub Actions workflow is provided at `.github/workflows/cloudflare-pages.yml` (requires secrets: `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_PROJECT_NAME`). You can also rely on Pages’ native GitHub integration without Actions.
+## Consultation et navigation
 
-  ## Notes
+L'en-tête regroupe les choix d'indice, de lecture, de territoire et d'échelle, avec la pastille Score et les informations. Les lectures ne sont plus placées dans une ligne isolée : la grille reste sur une ligne sur grand écran et se répartit en groupes sur les écrans étroits. Sa hauteur réelle est mesurée pour positionner les panneaux.
 
-    - Dev server runs on port 5173; Martin on 3000 (or 3001 via Docker example)
-    - Run two terminals side by side in development:
-     - Terminal 1: start Martin (TileJSON) via `npm run martin` or the Docker command above
-     - Terminal 2: start the Vite dev server via `npm run dev`
-  - Keep repo lean: avoid committing large tiles; prefer external hosting
-  - `Example/` contains a Vue demo and alternative pipeline for reference
+Le survol alimente le panneau. Un clic sur un objet fige ses valeurs et affiche son contour ; un clic sur un autre objet remplace cette sélection. Recliquez sur l'objet, cliquez dans le vide, appuyez sur Échap ou utilisez Libérer pour reprendre le survol. L'épingle est libérée lorsque l'indice, le territoire, l'échelle, la lecture, le support effectivement affiché ou le fond change. Le contour suit la géométrie rendue, qui peut être un fragment de tuile ; il n'est pas ajouté à l'export PNG.
 
+Le panneau présente des lignes de classes et d'attributs alignées, avec des actions distinctes pour cartographier et déplier. Sur mobile, le bouton Analyse ouvre le panneau ; une épingle l'ouvre automatiquement. Son contenu défile dans l'espace disponible au-dessus des commandes cartographiques.
 
+Les commandes du bas sont regroupées en Navigation, Fond et couleurs, Couches, avec Exporter séparé. Elles restent accessibles en revenant à la ligne sur mobile, y compris les noms, la frontière, les corridors et les catégories PROVELO lorsque l'indice les propose.
 
-  ### Troubleshooting
+## Mise à jour d'une livraison
 
-  - If the app shows mismatched colors or attributes after data changes:
-    - Ensure `public/tiles/walk_agglo_segment.pmtiles` was regenerated
-    - Ensure `public/data/attribute_thresholds.json` was regenerated by `npm run tile` or `npm run tile:thresholds`
-    - Confirm `.env.local` points to the intended source (PMTiles vs Martin)
-    - If a PMTiles file was replaced at the same URL, bump `VITE_TILES_VERSION` and redeploy so the app requests a new cache key
-    - Hard reload the page (cache)
-  - Tippecanoe errors: check your NDJSON schema and geometry validity
-  - Docker path issues: run from repo root so relative paths resolve
-  
+Les livraisons sont classées par date avant l'indice et le territoire : `data_raw/livraisons/AAAA-MM-JJ/<indice>/<territoire>/`. Chaque dossier conserve les fichiers `step3*`, le catalogue reçu et la note de version éventuelle. Le pipeline ne lit pas cette archive directement ; les fichiers validés sont ensuite intégrés dans les dossiers de travail décrits ci-dessous. Plusieurs livraisons le même jour peuvent être distinguées par un suffixe de version après la date.
+
+1. Conserver la livraison précédente hors des répertoires de travail avant remplacement.
+2. Déposer les nouveaux Parquet dans le dossier indice/territoire correspondant sous `data_raw/`.
+3. Comparer leurs champs et leurs définitions au CSV ; mettre à jour le catalogue si nécessaire.
+4. Valider les catalogues, puis reconstruire les tuiles et leurs seuils.
+5. Vérifier les trois échelles et le panneau dans le navigateur intégré, en comparant des objets aux valeurs sources.
+6. Construire l'application et contrôler le résultat avant toute publication.
+
+```sh
+npm run catalogs:check
+npm run tile
+npm test
+npm run build
+```
+
+Le [guide de tuilage](tiling/README.md) décrit les prérequis, les fichiers et l'alternative Docker. Pour cibler uniquement vélo/GG avec le pipeline natif :
+
+```sh
+npm run tile -- --mode bikeability --territory grandGeneve
+```
+
+Sans filtre, le pipeline traite tous les jeux disponibles. Le calcul des seuils accepte les mêmes filtres et préserve alors les autres couples indice/territoire du manifeste. Conserver les NDJSON de `data_tiles/tmp/` nécessaires aux jeux ciblés ; un jeu ciblé incomplet doit interrompre la mise à jour.
+
+Un changement limité à un libellé ou à l'ordre d'affichage ne nécessite pas de reconstruire les géométries. Un changement de champs ou de valeurs doit être répercuté dans les tuiles et les seuils concernés.
+
+## Configuration des sources
+
+Les valeurs locales sont définies dans `.env.local`, exclu de Git. Voir [.env.example](.env.example). Sans remplacement par une variable d'environnement, les sources PMTiles utilisent `/tiles/` et les noms déclarés dans `src/config/modes.ts`.
+
+Exemple pour les tronçons vélo GG :
+
+```dotenv
+VITE_PM_TILES_BIKE_SEGMENT=/tiles/bike_agglo_segment.pmtiles
+VITE_BIKE_SOURCE_LAYER=bikenet
+```
+
+Une URL TileJSON configurée est prioritaire sur PMTiles. Martin est une alternative optionnelle, décrite dans le guide de tuilage. Les variables `VITE_*` sont intégrées au build ; changer une configuration de production nécessite donc de reconstruire l'application.
+
+## Validation et publication
+
+```sh
+npm run catalogs:check
+npm test
+npm run build
+git diff --check
+```
+
+Pour inspecter le build local, `npm exec vite -- preview --host 127.0.0.1 --port 4173 --strictPort` lance un serveur de prévisualisation. Ouvrir l'URL retournée dans Codex.
+
+L'application est configurée pour Cloudflare Pages et les grandes tuiles pour R2. Le [guide de déploiement](docs/DEPLOYMENT.md) précise les variables, le cache et les vérifications de publication. Un push Git ne suffit pas à attester la version effectivement servie.
+
+Le build produit les pages `/`, `/marchabilite` et `/cyclabilite`, ainsi que les fichiers SEO à partir de `VITE_SITE_URL`. Les liens publics utilisent les routes sans hash ; les anciens liens avec hash sont redirigés par l'application.
+
+## Documentation
+
+- [Catalogues et schéma CSV](catalogs/README.md).
+- [Pipeline de tuilage](tiling/README.md).
+- [Déploiement](docs/DEPLOYMENT.md).
+- [Comportement et design de l'interface](design.md).
+- [Finalité du produit](PRODUCT.md).
+- [Consignes de contribution](src/guidelines/Guidelines.md).
+- [Attributions conservées](src/Attributions.md) et [licence du dépôt](LICENSE).
+
+`Example/` est un répertoire local de démonstration distinct, exclu de Git ; il ne définit pas le fonctionnement de cette application.
+
+Dernière intégration locale : [cyclabilité GG, livraison du 2 décembre 2026](docs/livraisons/2026-12-02-cyclabilite-gg.md).

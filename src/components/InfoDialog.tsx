@@ -5,7 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from './ui/dialog';
-import { MODE_CONFIGS, getModeTheme, type AtlasMode } from '../config/modes';
+import { getModeConfig, getModeTheme, type AtlasMode, type AnalysisTerritory } from '../config/modes';
 
 const GENF_LOGO_URL = 'https://raw.githubusercontent.com/action-situee/assets/refs/heads/main/images/Logo_Genf.svg';
 const MODUS_LOGO_URL = 'https://github.com/action-situee/assets/blob/380a38d67ffe6f8270cf52c0d9431d1f05f3b12e/images/modus-2025.png?raw=true';
@@ -60,10 +60,11 @@ interface InfoDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: AtlasMode;
+  territory: AnalysisTerritory;
 }
 
-export function InfoDialog({ open, onOpenChange, mode }: InfoDialogProps) {
-  const modeConfig = MODE_CONFIGS[mode];
+export function InfoDialog({ open, onOpenChange, mode, territory }: InfoDialogProps) {
+  const modeConfig = getModeConfig(mode, territory);
   const theme = getModeTheme(mode);
   const content = INFO_CONTENT[mode];
 

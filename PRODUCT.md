@@ -50,3 +50,9 @@ L'application ne doit pas ressembler à un dashboard SaaS générique, à une ca
 Exigences formelles : [À COMPLÉTER].
 
 Base de travail à respecter : contrastes lisibles, tailles de cibles adaptées aux usages en réunion ou sur écran partagé, états actifs identifiables autrement que par la couleur seule lorsque c'est possible, navigation clavier préservée pour les contrôles principaux, et absence d'animation décorative indispensable à la compréhension.
+
+## Références de données et de fonctionnement
+
+Les attributs sont décrits dans quatre catalogues CSV indépendants, un par indice et territoire, sous `catalogs/`. Le [schéma des catalogues](catalogs/README.md) définit leur rôle. Les calculs scientifiques sont réalisés en amont ; les catalogues pilotent la restitution et le choix des champs pour les seuils, sans recalculer les indices.
+
+Le [document de design](design.md) décrit les traitements réellement appliqués aux valeurs dans l'interface, les différences possibles entre score d'en-tête et indice cartographié, ainsi que les limites de la consultation mobile. Les procédures de livraison sont dans le [README](README.md), le [guide de tuilage](tiling/README.md) et le [guide de déploiement](docs/DEPLOYMENT.md).

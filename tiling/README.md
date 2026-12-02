@@ -1,157 +1,106 @@
-# Tiling pipeline (Parquet → PMTiles → Map)
+# Pipeline de tuilage
 
-This repo ships a simple, reproducible pipeline to turn raw Parquet into performant PMTiles, then serve locally via Martin or statically from the app.
+Le pipeline convertit les livraisons géographiques en PMTiles et calcule les seuils de l'application. Les quatre CSV de [catalogs/](../catalogs/README.md) définissent les champs de scores attendus. Le tuilage conserve les propriétés géographiques ; le lecteur commun des catalogues définit les champs analysés par `compute_quantiles.js`.
 
-## Requirements (choose A or B)
+## Prérequis
 
-### A) Native (macOS via Homebrew)
+La voie native utilise GDAL avec les pilotes Parquet et GeoJSONSeq, Tippecanoe, PMTiles CLI et Node.js. Les outils doivent être disponibles dans le terminal. La voie Docker utilise Docker pour GDAL, Tippecanoe et PMTiles ; Node.js reste nécessaire sur l'hôte pour les seuils.
 
-- GDAL (ogr2ogr with Parquet + GeoJSONSeq): `brew install gdal`
-- Tippecanoe: `brew install tippecanoe`
-- PMTiles CLI: `brew install pmtiles`
-- Docker (optional but recommended for Martin): https://www.docker.com/
+## Entrées
 
-### B) Docker-only (no host installs)
+Les fichiers sont placés sous `data_raw/`. Le nom `AggloGG` comporte deux « g ».
 
-- Docker Desktop
-- Use `tiling/make_tiles_docker.sh` which runs GDAL, Tippecanoe and PMTiles inside containers
+| Indice et territoire | Tronçons | Grille 200 m | Secteurs |
+| --- | --- | --- | --- |
+| `walkability/AggloGG/` | `step3_index.parquet` | `step3_aggregated_index_carreau200.parquet` | `step3_aggregated_index_gg_infra_communal.parquet` |
+| `walkability/CantonGE/` | `step3_index.parquet` | `step3_aggregated_index_carreau200.parquet` | `step3_aggregated_index_girec.parquet` |
+| `cyclability/AggloGG/` | `step3_index.parquet` | `step3_aggregated_index_carreau200.parquet` | `step3_aggregated_index_gg_infra_communal.parquet` |
+| `cyclability/CantonGE/` | `step3_index.parquet` | `step3_aggregated_index_carreau200.parquet` | `step3_aggregated_index_gg_infra_communal.parquet` |
 
-## Input
+La frontière cantonale est lue depuis `perimeter/CAD_LIMITE_CANTON_SANS_LAC.parquet`, avec repli sur `perimeter/CAD_LIMITE_CANTON.parquet`. Le script natif prépare aussi `perimeter/points_noirs_provelo.geojson` pour `public/data/perimeter/points_noirs_provelo.geojson` et renseigne la propriété `Qualification`. Cette préparation PROVELO n'est pas effectuée par le script Docker.
 
-Place your raw data in `data_raw/`. Current defaults expect:
-- Walkability:
-  - `data_raw/walkability/AggloGG/step3_index.parquet`
-  - `data_raw/walkability/AggloGG/step3_aggregated_index_carreau200.parquet`
-  - `data_raw/walkability/AggloGG/step3_aggregated_index_gg_infra_communal.parquet`
-  - `data_raw/walkability/CantonGE/step3_index.parquet`
-  - `data_raw/walkability/CantonGE/step3_aggregated_index_carreau200.parquet`
-  - `data_raw/walkability/CantonGE/step3_aggregated_index_girec.parquet`
-- Bikeability:
-  - `data_raw/cyclability/AggloGG/step3_index.parquet`
-  - `data_raw/cyclability/AggloGG/step3_aggregated_index_carreau200.parquet`
-  - `data_raw/cyclability/AggloGG/step3_aggregated_index_gg_infra_communal.parquet`
-  - `data_raw/cyclability/CantonGE/step3_index.parquet`
-  - `data_raw/cyclability/CantonGE/step3_aggregated_index_carreau200.parquet`
-  - `data_raw/cyclability/CantonGE/step3_aggregated_index_gg_infra_communal.parquet`
-- PROVELO perimeter overlay:
-  - `data_raw/perimeter/points_noirs_provelo.geojson` in EPSG:2056, reprojected to WGS84 for the app
-  - property `Qualification`: `rustine d'or` or `pneu creuve`
+Les scripts conservent des chemins de repli pour certaines livraisons : fichiers de tronçons/grille directement sous le dossier d'indice, et fichiers `girec` pour certains secteurs. Utiliser la structure du tableau pour les nouvelles livraisons ; un fichier préféré absent peut autrement conduire à réutiliser un fichier de repli plus ancien.
 
-For walkability AggloGG infracommunal, `step3_aggregated_index_gg_infra_communal.parquet` is preferred and `step3_aggregated_index_girec.parquet` is only kept as a fallback.
+## Catalogue et contrôle préalable
 
-You can add more datasets later; see notes below.
+Mettre à jour le CSV du couple indice/territoire concerné, puis exécuter :
 
-## Produce tiles
+```sh
+npm run catalogs:check
+npm run test:catalogs
+```
 
-- Fast path (defaults):
+Ces contrôles valident la structure des catalogues. Ils n'ouvrent pas les Parquet et ne certifient pas leur correspondance avec une nouvelle livraison. Vérifier séparément champs, unités, SCR, normalisation, valeurs manquantes et définition des agrégations.
+
+## Exécution
+
+Choisir une voie :
 
 ```sh
 npm run tile
 ```
 
-This will generate:
-- Walkability:
-  - `data_tiles/walk_agglo_segment.mbtiles`
-  - `data_tiles/walk_agglo_carreau200.mbtiles`
-  - `data_tiles/walk_agglo_infracommunal.mbtiles`
-  - `data_tiles/walk_canton_segment.mbtiles`
-  - `data_tiles/walk_canton_carreau200.mbtiles`
-  - `data_tiles/walk_canton_infracommunal.mbtiles`
-  - `public/tiles/walk_agglo_segment.pmtiles`
-  - `public/tiles/walk_agglo_carreau200.pmtiles`
-  - `public/tiles/walk_agglo_infracommunal.pmtiles`
-  - `public/tiles/walk_canton_segment.pmtiles`
-  - `public/tiles/walk_canton_carreau200.pmtiles`
-  - `public/tiles/walk_canton_infracommunal.pmtiles`
-- Bikeability:
-  - `data_tiles/bike_agglo_segment.mbtiles`
-  - `data_tiles/bike_agglo_carreau200.mbtiles`
-  - `data_tiles/bike_agglo_infracommunal.mbtiles`
-  - `data_tiles/bike_canton_segment.mbtiles`
-  - `data_tiles/bike_canton_carreau200.mbtiles`
-  - `data_tiles/bike_canton_infracommunal.mbtiles`
-  - `public/tiles/bike_agglo_segment.pmtiles`
-  - `public/tiles/bike_agglo_carreau200.pmtiles`
-  - `public/tiles/bike_agglo_infracommunal.pmtiles`
-  - `public/tiles/bike_canton_segment.pmtiles`
-  - `public/tiles/bike_canton_carreau200.pmtiles`
-  - `public/tiles/bike_canton_infracommunal.pmtiles`
-- Perimeter overlays:
-  - `public/data/perimeter/points_noirs_provelo.geojson`
-
-The app will automatically use `public/tiles/walk_agglo_segment.pmtiles` during `npm run dev` and after build.
-
-- Docker alternative (no host installs):
+ou :
 
 ```sh
-bash ./tiling/make_tiles_docker.sh
+npm run tile:docker
 ```
 
-### What the script does
-
-1) Reproject to WGS84 (EPSG:4326) if necessary
-2) Convert to NDJSON (GeoJSON Sequence) for tippecanoe
-3) tippecanoe → vector tiles `.mbtiles` with layer name `walknet`
-4) pmtiles convert → `.pmtiles`
-5) Reproject small perimeter overlays, such as the PROVELO GeoJSON, to public WGS84 GeoJSON
-
-Artifacts and temp files are in `data_tiles/` and `public/tiles/`.
-
-## Serve locally with Martin (optional)
-
-If you prefer a TileJSON endpoint instead of direct PMTiles in the browser:
+Sans filtre, les deux scripts traitent tous les jeux qu'ils trouvent, remplacent leurs sorties et appellent le calcul des seuils à la fin. Le pipeline natif accepte une reconstruction ciblée :
 
 ```sh
-npm run martin
+npm run tile -- --mode bikeability --territory grandGeneve
 ```
 
-This runs Martin on http://localhost:3000 and serves
-- TileJSON: http://localhost:3000/walk_agglo_segment
+Les valeurs acceptées sont `walkability`/`bikeability` et `grandGeneve`/`cantonGeneve`. Un filtre peut être utilisé seul pour sélectionner plusieurs jeux. La commande ciblée exige les trois supports du couple sélectionné avant de remplacer une sortie ; elle laisse les autres indices, territoires et compléments PROVELO/périmètre inchangés. L'alternative Docker ne propose pas ces filtres.
 
-You can then switch the app by setting a `.env` (see below) to point to the TileJSON.
+Pour préparer les sorties hors des emplacements actifs, le pipeline natif accepte `ATLAS_TILING_RAW_DIR` (racine des entrées contenant les dossiers d'indices), `ATLAS_TILING_OUT_DIR` (MBTiles et sous-dossier `tmp/`), `ATLAS_TILING_PUBLIC_TILES_DIR` (PMTiles) et `ATLAS_THRESHOLD_OUTPUT` (manifeste de seuils). Pour un calcul ciblé en préparation, fournir une copie du manifeste existant à ce dernier emplacement. Les chemins par défaut restent ceux du dépôt.
 
-## Configure the app
+Conserver la livraison précédente avant remplacement ; ne pas lancer un nettoyage global comme première étape d'une mise à jour partielle.
 
-Two modes are supported; the app tries PMTiles first if present.
+Les tronçons et secteurs passent par une reprojection WGS84, un export GeoJSONSeq/NDJSON, Tippecanoe puis une conversion PMTiles. La grille 200 m utilise un tuilage sans simplification et un export direct : le code actuel ne force pas sa reprojection. Vérifier son SCR avant le tuilage.
 
-- PMTiles (static):
-  - Walkability default URL: `/tiles/walk_agglo_segment.pmtiles`
-  - Bikeability default URL: `/tiles/bike_agglo_segment.pmtiles`
-  - Env: `VITE_PM_TILES_URL=/tiles/walk_agglo_segment.pmtiles`
-  - Env: `VITE_PM_TILES_BIKE_SEGMENT=/tiles/bike_agglo_segment.pmtiles`
+## Sorties
 
-- Martin (TileJSON):
-  - Walkability env: `VITE_TILEJSON_WALKNET=http://localhost:3000/walk_agglo_segment`
-  - Bikeability env: `VITE_TILEJSON_BIKE_SEGMENT=http://localhost:3000/bike_agglo_segment`
+Les préfixes sont `walk_agglo`, `walk_canton`, `bike_agglo` et `bike_canton`. Chaque préfixe produit les suffixes `_segment`, `_carreau200` et `_infracommunal`.
 
-Common:
-- `VITE_WALK_SOURCE_LAYER=walknet`
-- `VITE_BIKE_SOURCE_LAYER=bikenet`
-- `VITE_PROVELO_GEOJSON_URL=/data/perimeter/points_noirs_provelo.geojson`
+| Fichier | Emplacement |
+| --- | --- |
+| MBTiles | `data_tiles/<préfixe>_<suffixe>.mbtiles` |
+| PMTiles | `public/tiles/<préfixe>_<suffixe>.pmtiles` |
+| Intermédiaire des seuils | `data_tiles/tmp/<préfixe>_<suffixe>.ndjson` |
+| Frontière cantonale | `public/tiles/canton_perimeter.pmtiles` |
+| Seuils et statistiques | `public/data/attribute_thresholds.json` |
 
-Create `.env.local` (not committed) in project root to override.
+Les couches internes attendues sont :
 
-## Update flow (day-to-day)
+| Indice | Tronçons | Grille | Secteurs |
+| --- | --- | --- | --- |
+| Marche | `walknet` | `carreau200` | `zone_trafic` |
+| Vélo | `bikenet` | `carreau200` | `infra_communal` |
 
-1) Drop new parquet in `data_raw/walkability/` and/or `data_raw/cyclability/`
-2) `npm run tile`
-3) `npm run dev` to check locally
-4) Commit/push app changes (tiles are large—prefer hosting `.pmtiles` outside git; see Deploy)
+Le navigateur demande ces noms de couches ; ils sont distincts du nom des fichiers PMTiles.
 
-## Deploy (Cloudflare)
+## Seuils et statistiques
 
-- Cloudflare Pages for the app (static build)
-- Cloudflare R2 for hosting large `.pmtiles` files (public bucket) OR keep small `.pmtiles` in `public/tiles/`
+```sh
+npm run tile:thresholds
+```
 
-Set in `.env.production` (for direct PMTiles):
-- `VITE_PM_TILES_URL=https://<your-r2-public-domain>/walk_agglo_segment.pmtiles`
+`compute_quantiles.js` lit les quatre CSV par `catalogs/load-catalogs.mjs`, puis les NDJSON de `data_tiles/tmp/`. Il retient les valeurs numériques entre 0 et 1 pour les champs de l'indice, des classes et des attributs. Il écrit dix seuils quantiles lorsque l'effectif valide atteint dix valeurs, ainsi que les statistiques de chaque champ disponible.
 
-…or for Martin on a server (less common for Pages-only):
-- `VITE_TILEJSON_WALKNET=https://tiles.yourdomain/walk_agglo_segment`
+Le manifeste est séparé par indice, territoire et échelle. Pour actualiser seulement vélo/GG :
 
-See root README for detailed steps and optional GitHub Actions workflow.
+```sh
+npm run tile:thresholds -- --mode bikeability --territory grandGeneve
+```
 
-## Extending to multiple layers
+Le calcul ciblé exige un manifeste existant et les trois NDJSON sélectionnés. Il actualise uniquement les branches ciblées et écrit le résultat après calcul complet. Les autres branches sont conservées. Le mode complet sans filtre reste une reconstruction d'ensemble : contrôler les jeux effectivement présents et la cohérence des versions avant livraison.
 
-- Duplicate the commands in `make_tiles.sh` with a new input and `-l <layername>`
-- In the app, add a new source & layers referencing that TileJSON/PMTiles URL and `source-layer`
+## Lecture locale
+
+Vite sert directement les fichiers sous `public/tiles/`, accessibles par `/tiles/`. L'application charge le jeu correspondant à l'indice, au territoire et à l'échelle sélectionnés.
+
+Martin est optionnel. `npm run martin` utilise Docker et expose les PMTiles sur le port 3000 par défaut ; `PORT=3001 npm run martin` choisit un autre port. Le script lance un conteneur détaché lorsqu'il n'est pas exécuté dans un terminal interactif. Vérifier l'URL TileJSON effectivement exposée, puis la renseigner dans `.env.local`. Une URL TileJSON configurée est prioritaire sur PMTiles.
+
+Pour la validation de l'interface et la publication des tuiles sur R2, suivre le [README principal](../README.md) et le [guide de déploiement](../docs/DEPLOYMENT.md).

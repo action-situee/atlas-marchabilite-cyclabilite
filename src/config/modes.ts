@@ -1,16 +1,21 @@
+import { ATTRIBUTE_CATALOGS } from './catalogs';
+
 export type AtlasMode = 'walkability' | 'bikeability';
 export type AtlasScale = 'segment' | 'carreau200' | 'zoneTrafic';
 export type AnalysisTerritory = 'grandGeneve' | 'cantonGeneve';
+export type AtlasScorePolicy = 'as_delivered' | 'legacy_minmax';
+export type AtlasScoreValue = number | null;
 
 export interface AtlasAttributeDefinition {
   name: string;
   technicalName: string;
   favorable?: boolean;
-  availableByTerritory?: Partial<Record<AnalysisTerritory, boolean>>;
+  available: boolean;
+  metadata?: Record<string, string>;
 }
 
 export interface AtlasAttributeScore extends AtlasAttributeDefinition {
-  value: number;
+  value: AtlasScoreValue;
 }
 
 export interface AtlasClassDefinition {
@@ -26,7 +31,7 @@ export interface AtlasClassScore {
   color: string;
   favorable: boolean;
   description: string;
-  average: number;
+  average: AtlasScoreValue;
   attributes: AtlasAttributeScore[];
 }
 
@@ -48,7 +53,6 @@ export interface AtlasModeTheme {
   accentBorder: string;
   accentContrast: string;
   radarGrid: string;
-  classColors: string[];
 }
 
 interface AtlasSourceDefinition {
@@ -68,10 +72,20 @@ export interface AtlasModeConfig {
   id: AtlasMode;
   title: string;
   indexField: string;
+  scorePolicy: AtlasScorePolicy;
+  mapViews: AtlasMapView[];
   theme: AtlasModeTheme;
   classOrder: string[];
   classes: AtlasClassDefinition[];
   sources: Record<AtlasScale, AtlasSourceDefinition>;
+}
+
+export interface AtlasMapView {
+  id: string;
+  label: string;
+  field: string;
+  kind: 'score' | 'binary';
+  description: string;
 }
 
 const WALKABILITY_THEME: AtlasModeTheme = {
@@ -83,8 +97,7 @@ const WALKABILITY_THEME: AtlasModeTheme = {
   accentLight: '#F6E6A4',
   accentBorder: '#E6C65F',
   accentContrast: '#FFFFFF',
-  radarGrid: '#E9D58D',
-  classColors: ['#E0B629', '#D59D12', '#C48400', '#A96D00']
+  radarGrid: '#E9D58D'
 };
 
 const BIKEABILITY_THEME: AtlasModeTheme = {
@@ -96,158 +109,14 @@ const BIKEABILITY_THEME: AtlasModeTheme = {
   accentLight: '#D3E4D7',
   accentBorder: '#8AA894',
   accentContrast: '#FFFFFF',
-  radarGrid: '#A8C2AF',
-  classColors: ['#8DBA9A', '#5F9A73', '#3F7C58', '#2E6A4A', '#1E4F37']
+  radarGrid: '#A8C2AF'
 };
 
-const WALKABILITY_CLASSES: AtlasClassDefinition[] = [
-  {
-    displayName: 'Commodité',
-    color: WALKABILITY_THEME.classColors[0],
-    favorable: true,
-    description: 'Est-ce commode de marcher ici ?',
-    field: 'Classe_Commodité',
-    attributes: [
-      { name: 'Temps d’attente', technicalName: 'attente', favorable: false, availableByTerritory: { grandGeneve: false, cantonGeneve: false } },
-      { name: 'Niveau sonore', technicalName: 'bruit', favorable: false, availableByTerritory: { grandGeneve: false, cantonGeneve: true } },
-      { name: 'Température', technicalName: 'temperature', favorable: false },
-      { name: 'Conflits modes doux', technicalName: 'conflit_md', favorable: false },
-      { name: 'Couverture végétale', technicalName: 'canopee', favorable: true },
-      { name: 'Bancs', technicalName: 'banc', favorable: true },
-      { name: 'Toilettes', technicalName: 'toilette', favorable: true },
-      { name: "Qualité de l'air", technicalName: 'air', favorable: false }
-    ]
-  },
-  {
-    displayName: 'Attractivité',
-    color: WALKABILITY_THEME.classColors[1],
-    favorable: true,
-    description: 'Y a-t-il des raisons de venir ici ?',
-    field: 'Classe_Attractivité',
-    attributes: [
-      { name: "Plans d'eau", technicalName: 'lac_cours_deau', favorable: true },
-      { name: 'Fontaines', technicalName: 'fontaine', favorable: true },
-      { name: 'Espaces ouverts', technicalName: 'espaces_ouverts', favorable: true },
-      { name: 'Commerces actifs', technicalName: 'rez_actif', favorable: true },
-      { name: 'Transports publics', technicalName: 'tp', favorable: true },
-      { name: 'Aménités', technicalName: 'amenite', favorable: true }
-    ]
-  },
-  {
-    displayName: 'Infrastructure',
-    color: WALKABILITY_THEME.classColors[2],
-    favorable: true,
-    description: 'Est-ce possible de marcher ici ?',
-    field: 'Classe_Infrastructure',
-    attributes: [
-      { name: 'Connectivité réseau', technicalName: 'connectivite', favorable: true },
-      { name: 'Largeur trottoir', technicalName: 'largeur_trottoir', favorable: true, availableByTerritory: { grandGeneve: false, cantonGeneve: true } },
-      { name: 'Revêtement', technicalName: 'chemin', favorable: true },
-      { name: 'Stationnement gênant', technicalName: 'stationnement_genant', favorable: false, availableByTerritory: { grandGeneve: false, cantonGeneve: true } },
-      { name: 'Pente', technicalName: 'pente', favorable: false }
-    ]
-  },
-  {
-    displayName: 'Sécurité',
-    color: WALKABILITY_THEME.classColors[3],
-    favorable: false,
-    description: 'Puis-je marcher ici en sécurité ?',
-    field: 'Classe_Sécurité',
-    attributes: [
-      { name: 'Historique accidents', technicalName: 'accident', favorable: false },
-      { name: 'Charge', technicalName: 'charge', favorable: false, availableByTerritory: { grandGeneve: false, cantonGeneve: false } },
-      { name: 'Zone apaisée', technicalName: 'zone_apaisee', favorable: true },
-      { name: 'Zone piétonne', technicalName: 'zone_pietonne', favorable: true },
-      { name: 'Limite de vitesse', technicalName: 'vitesse', favorable: false },
-      { name: 'Éclairage', technicalName: 'eclairage', favorable: true }
-    ]
-  }
-];
-
-const BIKEABILITY_CLASSES: AtlasClassDefinition[] = [
-  {
-    displayName: 'Attractivité',
-    color: BIKEABILITY_THEME.classColors[0],
-    favorable: true,
-    description: 'Le réseau donne-t-il envie de circuler à vélo ?',
-    field: 'Classe_attractivite',
-    attributes: [
-      { name: 'Aménités', technicalName: 'amenite', favorable: true },
-      { name: 'Itinéraires loisirs', technicalName: 'itineraire_loisirs', favorable: true, availableByTerritory: { grandGeneve: false, cantonGeneve: false } },
-      { name: 'Connectivité', technicalName: 'connectivite', favorable: true },
-      { name: 'Pente', technicalName: 'pente', favorable: false }
-    ]
-  },
-  {
-    displayName: 'Confort',
-    color: BIKEABILITY_THEME.classColors[1],
-    favorable: true,
-    description: 'Le trajet est-il confortable à vélo ?',
-    field: 'Classe_confort',
-    attributes: [
-      { name: 'Eau', technicalName: 'eau', favorable: true },
-      { name: 'Température', technicalName: 'temperature', favorable: false },
-      { name: "Qualité de l'air", technicalName: 'air', favorable: true },
-      { name: 'Alentours', technicalName: 'alentours', favorable: true },
-      { name: 'Canopée', technicalName: 'canopee', favorable: true }
-    ]
-  },
-  {
-    displayName: 'Équipement',
-    color: BIKEABILITY_THEME.classColors[2],
-    favorable: true,
-    description: 'Les services utiles aux cyclistes sont-ils présents ?',
-    field: 'Classe_equipement',
-    attributes: [
-      { name: 'Stationnement vélo', technicalName: 'stationnement_velo', favorable: true },
-      { name: 'Borne de réparation', technicalName: 'borne_reparation', favorable: true },
-      { name: 'Location', technicalName: 'location', favorable: true },
-      { name: 'Sens inverse cyclable', technicalName: 'sens_inverse', favorable: true },
-      { name: 'Services vélo', technicalName: 'service_velo', favorable: true },
-      { name: 'Parking abri', technicalName: 'parking_abris', favorable: true }
-    ]
-  },
-  {
-    displayName: 'Infrastructure',
-    color: BIKEABILITY_THEME.classColors[3],
-    favorable: true,
-    description: "L'aménagement cyclable est-il qualitatif ?",
-    field: 'Classe_infrastructure',
-    attributes: [
-      { name: 'Piste cyclable', technicalName: 'piste', favorable: true },
-      { name: 'Bande cyclable', technicalName: 'bande', favorable: true },
-      { name: 'Largeur', technicalName: 'largeur', favorable: true, availableByTerritory: { grandGeneve: false, cantonGeneve: false } },
-      { name: 'Revêtement', technicalName: 'revetement', favorable: true },
-      { name: 'Giratoire', technicalName: 'giratoire', favorable: false },
-      { name: 'Tourner à droite', technicalName: 'tourner_droite', favorable: true },
-      { name: 'Hauteur de rebord', technicalName: 'hauteur_rebord', favorable: false, availableByTerritory: { grandGeneve: false, cantonGeneve: false } }
-    ]
-  },
-  {
-    displayName: 'Sécurité',
-    color: BIKEABILITY_THEME.classColors[4],
-    favorable: false,
-    description: 'Puis-je circuler à vélo en sécurité ?',
-    field: 'Classe_securite',
-    attributes: [
-      { name: 'Éclairage', technicalName: 'eclairage', favorable: true },
-      { name: 'Zone apaisée', technicalName: 'zone_apaisee', favorable: true },
-      { name: 'Vitesse motorisée', technicalName: 'vitesse_motorisee', favorable: false },
-      { name: 'Conflits modes doux', technicalName: 'conflit_md', favorable: false },
-      { name: 'Historique accidents', technicalName: 'accident', favorable: false },
-      { name: 'Charge trafic', technicalName: 'charge_trafic', favorable: false, availableByTerritory: { grandGeneve: false, cantonGeneve: false } }
-    ]
-  }
-];
-
-export const MODE_CONFIGS: Record<AtlasMode, AtlasModeConfig> = {
+export const MODE_CONFIGS: Record<AtlasMode, Omit<AtlasModeConfig, 'classes' | 'classOrder' | 'indexField' | 'scorePolicy' | 'mapViews'>> = {
   walkability: {
     id: 'walkability',
     title: 'Marchabilité',
-    indexField: 'walk_index',
     theme: WALKABILITY_THEME,
-    classOrder: WALKABILITY_CLASSES.map((classDef) => classDef.displayName),
-    classes: WALKABILITY_CLASSES,
     sources: {
       segment: {
         pmtilesEnvKeys: ['VITE_PM_TILES_WALK_SEGMENT', 'VITE_PM_TILES_SEGMENT', 'VITE_PM_TILES_URL'],
@@ -302,10 +171,7 @@ export const MODE_CONFIGS: Record<AtlasMode, AtlasModeConfig> = {
   bikeability: {
     id: 'bikeability',
     title: 'Cyclabilité',
-    indexField: 'bike_index',
     theme: BIKEABILITY_THEME,
-    classOrder: BIKEABILITY_CLASSES.map((classDef) => classDef.displayName),
-    classes: BIKEABILITY_CLASSES,
     sources: {
       segment: {
         pmtilesEnvKeys: ['VITE_PM_TILES_BIKE_SEGMENT', 'VITE_PM_TILES_BIKE_URL'],
@@ -359,8 +225,21 @@ export const MODE_CONFIGS: Record<AtlasMode, AtlasModeConfig> = {
   }
 };
 
-export function buildEmptyScores(mode: AtlasMode): AtlasScores {
-  const config = MODE_CONFIGS[mode];
+export function getModeConfig(mode: AtlasMode, territory: AnalysisTerritory): AtlasModeConfig {
+  return RESOLVED_CONFIGS[mode][territory];
+}
+
+// Stable objects keep React effects from restarting on every hover/render.
+const RESOLVED_CONFIGS = Object.fromEntries(
+  Object.entries(MODE_CONFIGS).map(([mode, config]) => [mode, Object.fromEntries(
+    Object.entries(ATTRIBUTE_CATALOGS[mode as AtlasMode]).map(([territory, catalog]) => [territory, {
+      ...config, ...catalog
+    }])
+  )])
+) as Record<AtlasMode, Record<AnalysisTerritory, AtlasModeConfig>>;
+
+export function buildEmptyScores(mode: AtlasMode, territory: AnalysisTerritory): AtlasScores {
+  const config = getModeConfig(mode, territory);
   return Object.fromEntries(
     config.classes.map((classDef) => [
       classDef.displayName,
@@ -368,33 +247,33 @@ export function buildEmptyScores(mode: AtlasMode): AtlasScores {
         color: classDef.color,
         favorable: classDef.favorable,
         description: classDef.description,
-        average: 0,
+        average: config.scorePolicy === 'as_delivered' ? null : 0,
         attributes: classDef.attributes.map((attribute) => ({
           ...attribute,
-          value: 0
+          value: config.scorePolicy === 'as_delivered' ? null : 0
         }))
       }
     ])
   );
 }
 
-export function getAttributeKeys(mode: AtlasMode): Set<string> {
-  const config = MODE_CONFIGS[mode];
+export function getAttributeKeys(mode: AtlasMode, territory: AnalysisTerritory): Set<string> {
+  const config = getModeConfig(mode, territory);
   return new Set([
     config.indexField,
+    ...config.mapViews.map((view) => view.field),
     ...config.classes.flatMap((classDef) => [classDef.field, ...classDef.attributes.map((attribute) => attribute.technicalName)])
   ]);
 }
 
 export function isAtlasAttributeAvailable(
-  attribute: AtlasAttributeDefinition,
-  territory: AnalysisTerritory
+  attribute: AtlasAttributeDefinition
 ): boolean {
-  return attribute.availableByTerritory?.[territory] ?? true;
+  return attribute.available;
 }
 
-export function getClassFieldMap(mode: AtlasMode): Record<string, string> {
-  const config = MODE_CONFIGS[mode];
+export function getClassFieldMap(mode: AtlasMode, territory: AnalysisTerritory): Record<string, string> {
+  const config = getModeConfig(mode, territory);
   return Object.fromEntries(config.classes.map((classDef) => [classDef.displayName, classDef.field]));
 }
 

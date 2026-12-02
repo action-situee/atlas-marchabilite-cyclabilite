@@ -5,13 +5,46 @@ set -euo pipefail
 # Requires: gdal, tippecanoe, pmtiles (CLI), bash, macOS/Linux.
 
 ROOT_DIR="$(cd "$(dirname "$0")" && cd .. && pwd)"
-RAW_DIR="$ROOT_DIR/data_raw"
-OUT_DIR="$ROOT_DIR/data_tiles"
-PUB_TILES_DIR="$ROOT_DIR/public/tiles"
+RAW_DIR="${ATLAS_TILING_RAW_DIR:-$ROOT_DIR/data_raw}"
+OUT_DIR="${ATLAS_TILING_OUT_DIR:-$ROOT_DIR/data_tiles}"
+PUB_TILES_DIR="${ATLAS_TILING_PUBLIC_TILES_DIR:-$ROOT_DIR/public/tiles}"
 PUB_DATA_PERIMETER_DIR="$ROOT_DIR/public/data/perimeter"
 TMP_DIR="$OUT_DIR/tmp"
 
-mkdir -p "$OUT_DIR" "$TMP_DIR" "$PUB_TILES_DIR" "$PUB_DATA_PERIMETER_DIR"
+# Optional targeting leaves the other index/territory outputs untouched.
+MODE=""
+TERRITORY=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --mode|--territory)
+      if { [ "$1" = "--mode" ] && [ -n "$MODE" ]; } || { [ "$1" = "--territory" ] && [ -n "$TERRITORY" ]; }; then
+        echo "Duplicate option: $1" >&2
+        exit 2
+      fi
+      [ "$#" -ge 2 ] || { echo "Missing value for $1" >&2; exit 2; }
+      case "$2" in ""|--*) echo "Missing value for $1" >&2; exit 2 ;; esac
+      if [ "$1" = "--mode" ]; then MODE="$2"; else TERRITORY="$2"; fi
+      shift 2
+      ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+case "$MODE" in ""|walkability|bikeability) ;; *) echo "Invalid mode: $MODE" >&2; exit 2 ;; esac
+case "$TERRITORY" in ""|grandGeneve|cantonGeneve) ;; *) echo "Invalid territory: $TERRITORY" >&2; exit 2 ;; esac
+THRESHOLD_ARGS=()
+if [ -n "$MODE" ]; then THRESHOLD_ARGS+=(--mode "$MODE"); fi
+if [ -n "$TERRITORY" ]; then THRESHOLD_ARGS+=(--territory "$TERRITORY"); fi
+
+selected_dataset() {
+  local label="$1"
+  if [ -n "$MODE" ] && [[ "$label" != "$MODE/"* ]]; then return 1; fi
+  if [ "$TERRITORY" = "grandGeneve" ] && [[ "$label" != */AggloGG* ]]; then return 1; fi
+  if [ "$TERRITORY" = "cantonGeneve" ] && [[ "$label" != */CantonGE* ]]; then return 1; fi
+  return 0
+}
+
+mkdir -p "$OUT_DIR" "$TMP_DIR" "$PUB_TILES_DIR"
+if [ -z "$MODE$TERRITORY" ]; then mkdir -p "$PUB_DATA_PERIMETER_DIR"; fi
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Error: '$1' is required but not installed."; exit 127; }; }
 need ogr2ogr
@@ -45,7 +78,10 @@ build_vector_tiles() {
   local pmtiles_name="$6"
   shift 6
 
+  if ! selected_dataset "$label"; then return 0; fi
+
   if [ ! -f "$input" ]; then
+    if [ -n "$MODE$TERRITORY" ]; then echo "Missing targeted input: $label ($input)" >&2; exit 1; fi
     echo "⚠️  Skipping $label: $input not found"
     return 0
   fi
@@ -82,7 +118,10 @@ build_carreau_tiles() {
   local pmtiles_name="$5"
   local minzoom="${6:-8}"
 
+  if ! selected_dataset "$label"; then return 0; fi
+
   if [ ! -f "$input" ]; then
+    if [ -n "$MODE$TERRITORY" ]; then echo "Missing targeted input: $label ($input)" >&2; exit 1; fi
     echo "⚠️  Skipping $label: $input not found"
     return 0
   fi
@@ -155,11 +194,32 @@ BIKE_CANTON_ZT_INPUT="$(resolve_input "cyclability/CantonGE/step3_aggregated_ind
 PERIMETER_INPUT="$(resolve_input "perimeter/CAD_LIMITE_CANTON_SANS_LAC.parquet" "perimeter/CAD_LIMITE_CANTON.parquet" || true)"
 PROVELO_INPUT="$(resolve_input "perimeter/points_noirs_provelo.geojson" || true)"
 
+# A targeted run must have all three supports before replacing any output.
+require_target_inputs() {
+  local label="$1"
+  shift
+  if [ -z "$MODE$TERRITORY" ] || ! selected_dataset "$label"; then return 0; fi
+  local input
+  for input in "$@"; do
+    if [ -z "$input" ] || [ ! -f "$input" ]; then
+      echo "Missing targeted input for $label; all three supports are required" >&2
+      exit 1
+    fi
+  done
+}
+require_target_inputs "walkability/AggloGG" "$WALK_GG_SEG_INPUT" "$WALK_GG_CAR_INPUT" "$WALK_GG_ZT_INPUT"
+require_target_inputs "walkability/CantonGE" "$WALK_CANTON_SEG_INPUT" "$WALK_CANTON_CAR_INPUT" "$WALK_CANTON_ZT_INPUT"
+require_target_inputs "bikeability/AggloGG" "$BIKE_GG_SEG_INPUT" "$BIKE_GG_CAR_INPUT" "$BIKE_GG_ZT_INPUT"
+require_target_inputs "bikeability/CantonGE" "$BIKE_CANTON_SEG_INPUT" "$BIKE_CANTON_CAR_INPUT" "$BIKE_CANTON_ZT_INPUT"
+
+if [ -z "$MODE$TERRITORY" ]; then
 prepare_public_geojson \
   "perimeter/points_noirs_provelo" \
   "$PROVELO_INPUT" \
   "$PUB_DATA_PERIMETER_DIR/points_noirs_provelo.geojson"
 add_provelo_qualification "$PUB_DATA_PERIMETER_DIR/points_noirs_provelo.geojson"
+
+fi
 
 build_vector_tiles \
   "walkability/AggloGG/segment" \
@@ -334,6 +394,10 @@ build_vector_tiles \
   --no-tile-stats
 
 echo "➡️  Precompute attribute thresholds"
-node "$ROOT_DIR/tiling/compute_quantiles.js"
+if [ -n "$MODE$TERRITORY" ]; then
+  node "$ROOT_DIR/tiling/compute_quantiles.js" "${THRESHOLD_ARGS[@]}"
+else
+  node "$ROOT_DIR/tiling/compute_quantiles.js"
+fi
 
 echo "   Dev server will serve PMTiles at /tiles/*.pmtiles"

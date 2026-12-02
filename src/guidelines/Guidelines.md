@@ -1,61 +1,21 @@
-**Add your own guidelines here**
-<!--
+# Consignes de contribution
 
-System Guidelines
+## Références
 
-Use this file to provide the AI with rules and guidelines you want it to follow.
-This template outlines a few examples of things you can add. You can add your own sections and format it to suit your needs
+Lire le [README principal](../../README.md), le [document produit](../../PRODUCT.md) et le [design de l'interface](../../design.md). Les procédures de données et de publication sont dans [tiling/README.md](../../tiling/README.md) et [docs/DEPLOYMENT.md](../../docs/DEPLOYMENT.md).
 
-TIP: More context isn't always better. It can confuse the LLM. Try and add the most important rules you need
+## Attributs et métadonnées
 
-# General guidelines
+Modifier les tables CSV de [catalogs/](../../catalogs/README.md) pour les champs, classes, libellés, couleurs de classes, ordres et disponibilités. Choisir le fichier du couple indice/territoire concerné. Les thèmes et les URL des sources restent dans `src/config/modes.ts` ; les listes d'attributs ne doivent pas y être recopiées.
 
-Any general rules you want the AI to follow.
-For example:
+Le panneau, le radar, la carte, la fenêtre d'information et le calcul des seuils doivent rester raccordés aux mêmes catalogues. Les poids documentaires ne recalculent pas les valeurs de la livraison. Documenter les inconnues sans les remplacer par des hypothèses implicites.
 
-* Only use absolute positioning when necessary. Opt for responsive and well structured layouts that use flexbox and grid by default
-* Refactor code as you go to keep code clean
-* Keep file sizes small and put helper functions and components in their own files.
+## Interface
 
---------------
+Conserver les contrôles existants lors d'une correction ciblée. Le titre de l'en-tête doit céder la place aux commandes sur les écrans étroits. Utiliser le logo configuré dans `src/App.tsx`. Vérifier les changements dans le navigateur intégré à Codex ; ne pas ouvrir de navigateur externe sans demande explicite.
 
-# Design system guidelines
-Rules for how the AI should make generations look like your company's design system
+## Données et validation
 
-Additionally, if you select a design system to use in the prompt box, you can reference
-your design system's components, tokens, variables and components.
-For example:
+Préserver les livraisons précédentes avant remplacement. Les dossiers `data_raw/`, `data_tiles/`, les tuiles et les fichiers d'environnement locaux restent exclus de Git. Ne pas ouvrir les données individuelles de mobilité sans autorisation spécifique.
 
-* Use a base font-size of 14px
-* Date formats should always be in the format “Jun 10”
-* The bottom toolbar should only ever have a maximum of 4 items
-* Never use the floating action button with the bottom toolbar
-* Chips should always come in sets of 3 or more
-* Don't use a dropdown if there are 2 or fewer options
-
-You can also create sub sections and add more specific details
-For example:
-
-
-## Button
-The Button component is a fundamental interactive element in our design system, designed to trigger actions or navigate
-users through the application. It provides visual feedback and clear affordances to enhance user experience.
-
-### Usage
-Buttons should be used for important actions that users need to take, such as form submissions, confirming choices,
-or initiating processes. They communicate interactivity and should have clear, action-oriented labels.
-
-### Variants
-* Primary Button
-  * Purpose : Used for the main action in a section or page
-  * Visual Style : Bold, filled with the primary brand color
-  * Usage : One primary button per section to guide users toward the most important action
-* Secondary Button
-  * Purpose : Used for alternative or supporting actions
-  * Visual Style : Outlined with the primary color, transparent background
-  * Usage : Can appear alongside a primary button for less important actions
-* Tertiary Button
-  * Purpose : Used for the least important actions
-  * Visual Style : Text-only with no border, using primary color
-  * Usage : For actions that should be available but not emphasized
--->
+Avant livraison, exécuter `npm run catalogs:check`, `npm test`, `npm run build` et `git diff --check`. Vérifier les couples indice/territoire concernés et les états du panneau. Une vérification de code ou un build ne remplace pas le contrôle des données ni celui de la version publiée.

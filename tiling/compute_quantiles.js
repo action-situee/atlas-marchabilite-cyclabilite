@@ -2,14 +2,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 const readline = require('readline');
-const esbuild = require('esbuild');
+const { pathToFileURL } = require('url');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const TMP_DIR = path.join(ROOT_DIR, 'data_tiles', 'tmp');
-const OUTPUT_PATH = path.join(ROOT_DIR, 'public', 'data', 'attribute_thresholds.json');
-const MODE_CONFIG_PATH = path.join(ROOT_DIR, 'src', 'config', 'modes.ts');
+const TMP_DIR = path.join(process.env.ATLAS_TILING_OUT_DIR || path.join(ROOT_DIR, 'data_tiles'), 'tmp');
+const OUTPUT_PATH = process.env.ATLAS_THRESHOLD_OUTPUT || path.join(ROOT_DIR, 'public', 'data', 'attribute_thresholds.json');
 const PALETTE_STEPS = 10;
 
 const DATASETS = [
@@ -26,35 +24,6 @@ const DATASETS = [
   ['bikeability', 'cantonGeneve', 'carreau200', 'bike_canton_carreau200'],
   ['bikeability', 'cantonGeneve', 'zoneTrafic', 'bike_canton_infracommunal']
 ];
-
-function loadModeConfigs() {
-  const source = fs.readFileSync(MODE_CONFIG_PATH, 'utf8');
-  const compiled = esbuild.transformSync(source, {
-    format: 'cjs',
-    loader: 'ts',
-    target: 'node18'
-  }).code;
-
-  const sandbox = {
-    exports: {},
-    module: { exports: {} },
-    require,
-    console
-  };
-  sandbox.exports = sandbox.module.exports;
-  vm.runInNewContext(compiled, sandbox, { filename: MODE_CONFIG_PATH });
-  return sandbox.module.exports.MODE_CONFIGS;
-}
-
-function getAttributeKeys(config) {
-  return new Set([
-    config.indexField,
-    ...config.classes.flatMap((classDef) => [
-      classDef.field,
-      ...classDef.attributes.map((attribute) => attribute.technicalName)
-    ])
-  ]);
-}
 
 function toNumeric(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -110,8 +79,7 @@ function stats(values) {
   };
 }
 
-async function readDataset(filePath, config) {
-  const keys = getAttributeKeys(config);
+async function readDataset(filePath, keys) {
   const rawValues = {};
   const colorValues = {};
   const stream = fs.createReadStream(filePath, { encoding: 'utf8' });
@@ -153,44 +121,113 @@ async function readDataset(filePath, config) {
   return { thresholds, stats: rawStats };
 }
 
-function ensureNested(root, mode, territory, scale) {
-  root.modes[mode] ||= {};
-  root.modes[mode][territory] ||= {};
-  root.modes[mode][territory][scale] ||= {};
-  return root.modes[mode][territory][scale];
+function parseArgs(args) {
+  const selection = {};
+  for (let i = 0; i < args.length; i += 1) {
+    const option = args[i];
+    const key = { '--mode': 'mode', '--territory': 'territory' }[option];
+    if (!key) throw new Error(`Unknown option: ${option}`);
+    if (selection[key] !== undefined) throw new Error(`Duplicate option: ${option}`);
+    const value = args[++i];
+    if (!value || value.startsWith('--')) throw new Error(`Missing value for ${option}`);
+    selection[key] = value;
+  }
+  selectDatasets(selection);
+  return selection;
+}
+
+function selectDatasets(selection = {}) {
+  for (const [key, index] of [['mode', 0], ['territory', 1]]) {
+    if (selection[key] !== undefined && !DATASETS.some((dataset) => dataset[index] === selection[key])) {
+      throw new Error(`Invalid ${key}: ${selection[key]}`);
+    }
+  }
+  return DATASETS.filter(([mode, territory]) =>
+    (selection.mode === undefined || selection.mode === mode) &&
+    (selection.territory === undefined || selection.territory === territory)
+  );
+}
+
+function validateManifest(manifest) {
+  const isRecord = (value) => value && typeof value === 'object' && !Array.isArray(value);
+  if (!isRecord(manifest) || manifest.schemaVersion !== 1 || manifest.valueSpace !== 'color' || !isRecord(manifest.modes)) {
+    throw new Error('Existing threshold manifest has an unsupported structure');
+  }
+  for (const territories of Object.values(manifest.modes)) {
+    if (!isRecord(territories)) throw new Error('Invalid manifest mode');
+    for (const scales of Object.values(territories)) {
+      if (!isRecord(scales)) throw new Error('Invalid manifest territory');
+    }
+  }
+}
+
+async function updateManifest({
+  selection = {}, catalogs, getAttributeKeys,
+  tmpDir = TMP_DIR, outputPath = OUTPUT_PATH, rootDir = ROOT_DIR,
+  now = () => new Date().toISOString(), log = console.log, warn = console.warn
+}) {
+  const datasets = selectDatasets(selection);
+  const targeted = selection.mode !== undefined || selection.territory !== undefined;
+  const existing = fs.existsSync(outputPath) ? JSON.parse(fs.readFileSync(outputPath, 'utf8')) : null;
+  if (targeted && !existing) throw new Error('A targeted update requires an existing threshold manifest');
+  if (existing) validateManifest(existing);
+
+  // Preflight every selected input before calculating or writing anything.
+  const inputs = [];
+  for (const dataset of datasets) {
+    const [mode, territory, scale, basename] = dataset;
+    const filePath = path.join(tmpDir, `${basename}.ndjson`);
+    if (!fs.existsSync(filePath)) {
+      if (targeted || existing?.modes?.[mode]?.[territory]?.[scale]) {
+        throw new Error(`Missing NDJSON for ${mode}/${territory}/${scale}: ${filePath}`);
+      }
+      warn(`[compute_quantiles] Skip ${mode}/${territory}/${scale}: ${path.relative(rootDir, filePath)} not found`);
+      continue;
+    }
+    inputs.push({ dataset, filePath });
+  }
+  if (inputs.length === 0) throw new Error('No NDJSON datasets found; manifest was not changed');
+
+  const manifest = targeted ? structuredClone(existing) : {
+    schemaVersion: 1, valueSpace: 'color', modes: {}
+  };
+  manifest.generatedAt = now();
+  manifest.source = 'tiling/compute_quantiles.js';
+  for (const { dataset: [mode, territory, scale], filePath } of inputs) {
+    const result = await readDataset(filePath, getAttributeKeys(catalogs[mode][territory]));
+    manifest.modes[mode] ||= {};
+    manifest.modes[mode][territory] ||= {};
+    manifest.modes[mode][territory][scale] = { ...result, source: path.relative(rootDir, filePath) };
+    log(`[compute_quantiles] ${mode}/${territory}/${scale}: ${Object.keys(result.thresholds).length} threshold fields`);
+  }
+
+  // Rename only after every dataset is successfully read and calculated.
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  const temporaryDirectory = fs.mkdtempSync(path.join(path.dirname(outputPath), '.thresholds-'));
+  try {
+    const temporaryPath = path.join(temporaryDirectory, 'manifest.json');
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    fs.renameSync(temporaryPath, outputPath);
+  } finally {
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+  log(`[compute_quantiles] Wrote ${path.relative(rootDir, outputPath)}`);
+  return manifest;
 }
 
 async function main() {
-  const modeConfigs = loadModeConfigs();
-  const manifest = {
-    schemaVersion: 1,
-    generatedAt: new Date().toISOString(),
-    source: 'tiling/compute_quantiles.js',
-    valueSpace: 'color',
-    modes: {}
-  };
-
-  for (const [mode, territory, scale, basename] of DATASETS) {
-    const filePath = path.join(TMP_DIR, `${basename}.ndjson`);
-    if (!fs.existsSync(filePath)) {
-      console.warn(`[compute_quantiles] Skip ${mode}/${territory}/${scale}: ${path.relative(ROOT_DIR, filePath)} not found`);
-      continue;
-    }
-
-    const result = await readDataset(filePath, modeConfigs[mode]);
-    const target = ensureNested(manifest, mode, territory, scale);
-    target.thresholds = result.thresholds;
-    target.stats = result.stats;
-    target.source = path.relative(ROOT_DIR, filePath);
-    console.log(`[compute_quantiles] ${mode}/${territory}/${scale}: ${Object.keys(result.thresholds).length} threshold fields`);
-  }
-
-  fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
-  fs.writeFileSync(OUTPUT_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`[compute_quantiles] Wrote ${path.relative(ROOT_DIR, OUTPUT_PATH)}`);
+  // Reject invalid arguments before opening catalogs or datasets.
+  const selection = parseArgs(process.argv.slice(2));
+  const { loadCatalogs } = await import(pathToFileURL(path.join(ROOT_DIR, 'catalogs', 'load-catalogs.mjs')).href);
+  const { getCatalogAttributeKeys } = await import(pathToFileURL(path.join(ROOT_DIR, 'catalogs', 'read-catalog.mjs')).href);
+  await updateManifest({ selection, catalogs: loadCatalogs(), getAttributeKeys: getCatalogAttributeKeys });
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+module.exports = { readDataset, parseArgs, selectDatasets, updateManifest };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
