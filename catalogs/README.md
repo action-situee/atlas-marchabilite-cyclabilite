@@ -26,7 +26,7 @@ Format : CSV UTF-8, séparateur virgule, en-tête conservé. Les cellules conten
 | `class_color`, `class_order` | Couleur hexadécimale et ordre de la classe dans le panneau et le radar. |
 | `attribute_field`, `attribute_label` | Champ exact dans les tuiles et libellé de l'attribut. |
 | `attribute_favorable` | Polarité déclarée, utilisée par le panneau. Ne transforme pas la valeur. |
-| `available` | Active la sélection de l'attribut. `false` conserve une ligne grisée. |
+| `available` | Active la sélection de l'attribut. `false` conserve une ligne grisée, sauf les attributs vélo/GG explicitement exclus (`include_in_index=false`), masqués dans le panneau. |
 | `attribute_order` | Ordre de l'attribut à l'intérieur de sa classe. |
 | `description`, `unit`, `source`, `source_year`, `normalization` | Métadonnées documentaires de l'attribut. |
 | `weight`, `class_weight`, `include_in_index` | Informations documentaires du calcul réalisé en amont. Elles ne recalculent pas l'indice dans l'application. |
@@ -43,15 +43,15 @@ Le fichier [cyclability/AggloGG/map_views.json](cyclability/AggloGG/map_views.js
 
 | Identifiant | Libellé | Champ livré | Type | Sens |
 | --- | --- | --- | --- | --- |
-| `classic` | Classique | `bike_index` | `score` | Attributs pondérés, puis moyenne des classes. |
-| `hierarchised` | Hiérarchisé | `bike_index_hierarchised` | `score` | Priorité aux conditions minimales du modèle, puis aux autres attributs. |
-| `threshold` | Seuil atteint | `seuil_atteint` | `binary` | Conditions minimales du modèle atteintes ou non. Ce seuil ne garantit pas la sécurité réelle d'un trajet. |
+| `classic` | Méthode équilibrée | `bike_index` | `score` | Attributs pondérés, puis moyenne des classes. |
+| `hierarchised` | Méthode "Socle" | `bike_index_hierarchised` | `score` | Priorité aux conditions minimales du modèle, puis aux autres attributs. |
+| `threshold` | Socle infra | `seuil_atteint` | `binary` | Conditions minimales du modèle atteintes ou non. Ce seuil ne garantit pas la sécurité réelle d'un trajet. |
 
 Chaque objet JSON contient `id`, `label`, `field`, `kind` et `description`. Le lecteur partagé `read-map-views.mjs` valide ces propriétés et l'unicité des identifiants et champs. Le chargement renvoie `mapViews: []` pour les trois autres catalogues ; leurs lectures existantes restent inchangées. Les champs des trois vues sont inclus dans les clés analysées pour les seuils et statistiques.
 
-La lecture par défaut est Hiérarchisé. Les trois boutons sont exclusifs et ne sont proposés qu'en cyclabilité/GG. Le choix porte sur des champs déjà calculés dans les fichiers `step3*` ; il ne modifie ni les poids ni la méthode d'agrégation.
+La lecture par défaut est Méthode "Socle". Les trois boutons sont exclusifs et ne sont proposés qu'en cyclabilité/GG. Le choix porte sur des champs déjà calculés dans les fichiers `step3*` ; il ne modifie ni les poids ni la méthode d'agrégation.
 
-La vue Seuil atteint est limitée aux tronçons. Dans la livraison du 2 décembre 2026, `seuil_atteint` ne vaut que 0 ou 1 pour les 609 755 tronçons, mais contient des fractions dans 13 860 des 41 432 carreaux et 717 des 743 secteurs infracommunaux. L'interface ne transforme pas ces fractions en booléens : Quartier et Secteur sont désactivés temporairement dans cette vue, et la grille hybride aux zooms éloignés n'est pas utilisée. La palette y est fixe : vert pour Atteint, brun pour Non atteint et gris pour Sans donnée. La légende et l'export suivent la lecture sélectionnée. Voir [la note de livraison](../docs/livraisons/2026-12-02-cyclabilite-gg.md).
+La vue Socle infra est limitée aux tronçons. Dans la livraison du 2 décembre 2026, `seuil_atteint` ne vaut que 0 ou 1 pour les 609 755 tronçons, mais contient des fractions dans 13 860 des 41 432 carreaux et 717 des 743 secteurs infracommunaux. L'interface ne transforme pas ces fractions en booléens : Quartier et Secteur sont désactivés temporairement dans cette vue, et la grille hybride aux zooms éloignés n'est pas utilisée. La palette y est fixe : vert pour Socle atteint, rouge pour Socle non atteint et gris ardoise pour Sans donnée. La légende et l'export suivent la lecture sélectionnée. Voir [la note de livraison](../docs/livraisons/2026-12-02-cyclabilite-gg.md).
 
 ## Chargement et contrôles
 
@@ -66,3 +66,7 @@ npm run build
 ```
 
 Vite recharge les CSV modifiés pendant le développement. Une modification des catalogues nécessite un nouveau build pour la production. Si les champs ou les données changent, régénérer aussi les tuiles et les seuils correspondants. La normalisation et le score de l'en-tête suivent le comportement décrit dans [design.md](../design.md). Les sources géographiques et la reconstruction des tuiles suivent [tiling/README.md](../tiling/README.md).
+
+Les vues peuvent préciser un `shortLabel` non vide pour les boutons compacts et un `previewTitle` non vide pour le titre du popup. Sans `previewTitle`, le popup utilise `label`. `label` reste le nom complet dans le panneau et les exports ; `description` alimente l'aperçu explicatif au survol, au focus et à l'activation du bouton. Les libellés courants vélo/GG sont Méthode équilibrée, Méthode "Socle" et Socle infra. Ces métadonnées ne recalculent pas les valeurs livrées.
+
+La vue binaire Socle infra cartographie `seuil_atteint`, mais son score global au survol est celui de la vue `hierarchised` (`bike_index_hierarchised`). La résolution est partagée entre le header et le panneau ; les deux autres vues affichent leur propre score. Les valeurs de classe et d'attributs restent lues indépendamment dans les colonnes livrées.

@@ -13,6 +13,11 @@ export function readMapViews(text, sourceName = 'map_views') {
       if (typeof view[key] !== 'string' || !view[key].trim()) fail(`view ${index + 1}: missing or empty ${key}`);
       result[key] = view[key].trim();
     }
+    for (const key of ['shortLabel', 'previewTitle']) {
+      if (view[key] === undefined) continue;
+      if (typeof view[key] !== 'string' || !view[key].trim()) fail(`view ${index + 1}: invalid ${key}`);
+      result[key] = view[key].trim();
+    }
     if (!/^[a-z][a-z0-9_-]*$/.test(result.id)) fail(`invalid map view id: ${result.id}`);
     if (result.field.includes('.')) fail('map view field cannot contain a dot');
     if (!['score', 'binary'].includes(result.kind)) fail(`invalid map view kind: ${result.kind}`);

@@ -42,9 +42,9 @@ test('only bikeability Grand Genève exposes all three map views and their thres
   const catalogs = loadCatalogs();
   const gg = catalogs.bikeability.grandGeneve;
   assert.deepEqual(gg.mapViews.map(({ id, label, field, kind }) => ({ id, label, field, kind })), [
-    { id: 'classic', label: 'Classique', field: 'bike_index', kind: 'score' },
-    { id: 'hierarchised', label: 'Hiérarchisé', field: 'bike_index_hierarchised', kind: 'score' },
-    { id: 'threshold', label: 'Seuil atteint', field: 'seuil_atteint', kind: 'binary' }
+    { id: 'classic', label: 'Méthode équilibrée', field: 'bike_index', kind: 'score' },
+    { id: 'hierarchised', label: 'Méthode "Socle"', field: 'bike_index_hierarchised', kind: 'score' },
+    { id: 'threshold', label: 'Socle infra', field: 'seuil_atteint', kind: 'binary' }
   ]);
   const fields = getCatalogAttributeKeys(gg);
   for (const field of ['bike_index', 'bike_index_hierarchised', 'seuil_atteint']) assert.ok(fields.has(field));
@@ -58,4 +58,21 @@ test('only bikeability Grand Genève exposes all three map views and their thres
   }
   // CantonGE already uses bike_index as its index; it must remain in its keys.
   assert.ok(getCatalogAttributeKeys(catalogs.bikeability.cantonGeneve).has('bike_index'));
+});
+
+
+test('optional compact labels are trimmed and validated without changing the delivered fields', () => {
+  const view = readMapViews(JSON.stringify([{ ...fixture, shortLabel: ' Équilibré ' }]))[0];
+  assert.equal(view.shortLabel, 'Équilibré');
+  assert.equal(view.field, 'bike_index');
+  for (const value of ['', ' ', null, 12]) assert.throws(() => readMapViews(JSON.stringify([{ ...fixture, shortLabel: value }])));
+});
+
+
+test('preview titles can be explicit without changing button labels or delivered fields', () => {
+  const view = readMapViews(JSON.stringify([{ ...fixture, previewTitle: ' Titre détaillé ' }]))[0];
+  assert.equal(view.previewTitle, 'Titre détaillé');
+  assert.equal(view.label, fixture.label);
+  assert.equal(view.field, fixture.field);
+  for (const value of ['', ' ', null, 12]) assert.throws(() => readMapViews(JSON.stringify([{ ...fixture, previewTitle: value }])));
 });

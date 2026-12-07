@@ -5,6 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from './ui/dialog';
+import { CyclabilityMethodology } from './CyclabilityMethodology';
 import { getModeConfig, getModeTheme, type AtlasMode, type AnalysisTerritory } from '../config/modes';
 
 const GENF_LOGO_URL = 'https://raw.githubusercontent.com/action-situee/assets/refs/heads/main/images/Logo_Genf.svg';
@@ -41,7 +42,7 @@ const INFO_CONTENT: Record<
   bikeability: {
     subtitle: 'Lecture territoriale de la qualité des déplacements à vélo',
     about:
-      "Développée par le Bureau Action Située pour le Canton de Genève, cette carte interactive propose un indice de cyclabilité pour aider au diagnostic et à la planification des mobilités actives. L’outil permet d’identifier les continuités favorables au vélo, les ruptures d’itinéraire et les secteurs où le confort ou la sécurité cyclable peuvent être renforcés, à l’échelle de la rue, du quartier ou du secteur.",
+      "Développée par le Bureau Action Située pour le Canton de Genève et la Fondation Modus, cette carte interactive propose un indice de cyclabilité pour aider au diagnostic et à la planification des mobilités actives. L’outil permet d’identifier les continuités favorables au vélo, les ruptures d’itinéraire et les secteurs où le confort ou la sécurité cyclable peuvent être renforcés, à l’échelle de la rue, du quartier ou du secteur.",
     methodology:
       "L’indice repose sur un réseau cyclable construit à partir de données existantes, principalement OSM et SITG, puis nettoyé et structuré. Les attributs retenus ont été sélectionnés à partir de la littérature et d’un travail avec des expert·es, puis organisés en cinq classes : attractivité, confort, équipement, infrastructure et sécurité. Chaque attribut est normalisé, pondéré puis agrégé pour produire un score compris entre 0 et 1.",
     limits:
@@ -67,16 +68,23 @@ export function InfoDialog({ open, onOpenChange, mode, territory }: InfoDialogPr
   const modeConfig = getModeConfig(mode, territory);
   const theme = getModeTheme(mode);
   const content = INFO_CONTENT[mode];
+  const showCyclabilityMethods = mode === 'bikeability' && territory === 'grandGeneve';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl sm:w-[70vw] sm:max-w-[32rem]"
+        className="atlas-info-dialog flex flex-col overflow-hidden rounded-2xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          document.querySelector<HTMLButtonElement>('.atlas-header-info')?.focus();
+        }}
         style={{
           backgroundColor: theme.panelBackground,
           border: `1px solid ${theme.accentBorder}`,
-          height: 'min(42rem, calc(100vh - 2rem))',
-          maxHeight: 'calc(100vh - 2rem)'
+          width: `min(${showCyclabilityMethods ? '54rem' : '32rem'}, calc(100vw - 2rem))`,
+          maxWidth: 'calc(100vw - 2rem)',
+          height: `min(${showCyclabilityMethods ? '50rem' : '42rem'}, calc(100dvh - 2rem))`,
+          maxHeight: 'calc(100dvh - 2rem)'
         }}
       >
         <DialogHeader>
@@ -104,6 +112,7 @@ export function InfoDialog({ open, onOpenChange, mode, territory }: InfoDialogPr
             <p className="text-[#5A5A5A] text-xs leading-relaxed">
               {content.methodology}
             </p>
+            {showCyclabilityMethods && <CyclabilityMethodology />}
           </div>
 
           <div>

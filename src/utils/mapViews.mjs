@@ -1,9 +1,9 @@
 import { readPanelScore } from './scores.mjs';
 
 export const BINARY_VIEW_COLORS = Object.freeze({
-  met: '#2E6A4A',
-  unmet: '#B66A35',
-  noData: '#B8B8B8'
+  met: '#087F4E',
+  unmet: '#D43D35',
+  noData: '#75808A'
 });
 
 export function readBinaryValue(value) {
@@ -30,4 +30,12 @@ export function binaryColorExpression(field, maskField) {
     ['any', ['==', value, false], ['==', value, 0]], BINARY_VIEW_COLORS.unmet,
     BINARY_VIEW_COLORS.noData
   ];
+}
+
+// A boolean map is a diagnostic view. Its companion numeric score remains
+// the delivered infrastructure/security-priority index, never the boolean.
+export function resolveGlobalScoreView(views, selectedView) {
+  if (!selectedView) return null;
+  if (selectedView.kind === 'score') return selectedView;
+  return views.find((view) => view.id === 'hierarchised' && view.kind === 'score') || null;
 }

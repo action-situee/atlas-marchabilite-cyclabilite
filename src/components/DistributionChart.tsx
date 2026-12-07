@@ -23,7 +23,7 @@ interface DistributionChartProps {
 export const DistributionChart: React.FC<DistributionChartProps> = ({ data }) => {
   if (!data || data.total === 0) {
     return (
-      <div className="text-[9px] text-[#AFAFAF] text-center py-3" style={{ fontFamily: 'Arial, sans-serif' }}>
+      <div className="text-[11px] text-[#536258] text-center py-3" style={{ fontFamily: 'Arial, sans-serif' }}>
         Aucune donnée disponible
       </div>
     );
@@ -34,17 +34,17 @@ export const DistributionChart: React.FC<DistributionChartProps> = ({ data }) =>
   return (
     <div className="space-y-2">
       {/* Statistics row */}
-      <div className="flex justify-between text-[9px] text-[#5A5A5A] pb-1 border-b border-[#E0DDD8]" style={{ fontFamily: 'Arial, sans-serif' }}>
+      <div className="flex justify-between text-[11px] text-[#5A5A5A] pb-1 border-b border-[#E0DDD8]" style={{ fontFamily: 'Arial, sans-serif' }}>
         <div>
-          <span className="text-[#AFAFAF]">Min: </span>
+          <span className="text-[#536258]">Min: </span>
           <span className="font-medium">{data.min.toFixed(2)}</span>
         </div>
         <div>
-          <span className="text-[#AFAFAF]">Moy: </span>
+          <span className="text-[#536258]">Moy: </span>
           <span className="font-medium">{data.mean.toFixed(2)}</span>
         </div>
         <div>
-          <span className="text-[#AFAFAF]">Max: </span>
+          <span className="text-[#536258]">Max: </span>
           <span className="font-medium">{data.max.toFixed(2)}</span>
         </div>
       </div>
@@ -87,7 +87,7 @@ export const DistributionChart: React.FC<DistributionChartProps> = ({ data }) =>
       </div>
 
       {/* Total count */}
-      <div className="text-[9px] text-[#AFAFAF] text-center pt-1 border-t border-[#E0DDD8]" style={{ fontFamily: 'Arial, sans-serif' }}>
+      <div className="text-[11px] text-[#536258] text-center pt-1 border-t border-[#E0DDD8]" style={{ fontFamily: 'Arial, sans-serif' }}>
         {data.total} entités
       </div>
     </div>

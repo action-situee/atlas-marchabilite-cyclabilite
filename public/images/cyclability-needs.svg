@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" width="420" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">Pyramide des besoins de la cyclabilité : oser, pouvoir, vouloir</title>
+  <desc id="desc">À la base : oser, avec des déplacements sûrs. Puis pouvoir, avec des trajets directs et interconnectés. Enfin vouloir, avec des trajets confortables et attractifs. Schéma reconstitué à partir du visuel de référence fourni.</desc>
+  <g stroke="#697989" stroke-width="1.5" stroke-linejoin="round">
+    <path d="M198 16H242L74 280H30Z" fill="#fff"/>
+    <path d="M242 16L299 110H182Z" fill="#dfe6ec"/>
+    <path d="M182 110H299L334 168H145Z" fill="#bdcbd7"/>
+    <path d="M145 168H334L368 224H110Z" fill="#96a9bc"/>
+    <path d="M110 224H368L402 280H74Z" fill="#607894"/>
+    <path d="M101 168H145" fill="none"/>
+    <path d="M30 320H402V400H30Z" fill="#4c6583"/>
+    <path d="M30 320H74V400H30Z" fill="#fff"/>
+  </g>
+  <g fill="#172f42" font-family="Arial, sans-serif" font-size="20" text-anchor="middle">
+    <text x="242" y="104">Attractifs</text>
+    <text x="242" y="149">Confortables</text>
+    <text x="242" y="206">Interconnectés</text>
+    <text x="242" y="261" fill="#fff">Directs</text>
+    <text x="242" y="368" fill="#fff">Sûrs</text>
+    <text x="170" y="107" transform="rotate(-57.5 170 107)">Vouloir</text>
+    <text x="94" y="229" transform="rotate(-57.5 94 229)">Pouvoir</text>
+    <text x="59" y="361" transform="rotate(-90 59 361)">Oser</text>
+  </g>
+</svg>

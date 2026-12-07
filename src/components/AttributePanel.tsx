@@ -1,17 +1,19 @@
-import { motion, useReducedMotion } from 'motion/react';
-import { useEffect, useId, useState, type CSSProperties } from 'react';
-import { BarChart3, ChevronDown, ChevronRight, Pin, PinOff } from 'lucide-react';
-import { getColorScale, type AtlasColorScale } from '../colors';
-import { SpiderChart } from './SpiderChart';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { BarChart3, Check, ChevronDown, ChevronRight, Pin, PinOff, X } from 'lucide-react';
+import type { AtlasColorScale } from '../colors';
+const SpiderChart = lazy(() => import('./SpiderChart').then((module) => ({ default: module.SpiderChart })));
 import { formatAtlasScore } from '../utils/scores.mjs';
-import { BINARY_VIEW_COLORS } from '../utils/mapViews.mjs';
-import { DistributionChart, type DistributionData } from './DistributionChart';
+import { resolveGlobalScoreView } from '../utils/mapViews.mjs';
+import { MapLegend, LegendDetails } from './MapLegend';
+import type { DistributionData } from './DistributionChart';
 import {
   getModeConfig,
   isAtlasAttributeAvailable,
   type AnalysisTerritory,
   type AtlasClassScore,
-  type AtlasDebugParams,
+  type AtlasFeatureIdentity,
+  type AtlasMapReading,
+  type AtlasMapLegendContext,
   type AtlasMode,
   type AtlasMapView,
   type AtlasScale,
@@ -23,6 +25,9 @@ import './AttributePanel.css';
 const MOBILE_PANEL_QUERY = '(max-width: 760px)';
 
 interface AttributePanelProps {
+  featureIdentity?: AtlasFeatureIdentity | null;
+  featureReadings?: AtlasMapReading[];
+  legendContext?: AtlasMapLegendContext | null;
   mapView?: AtlasMapView | null;
   attributeData: AtlasScores;
   selectedAttribute: string | null;
@@ -44,11 +49,13 @@ interface AttributePanelProps {
   isFeaturePinned?: boolean;
   onUnpinFeature?: () => void;
   hoverNote?: string | null;
-  debugParams?: AtlasDebugParams;
   onColorModeChange?: (mode: 'linear' | 'quantile') => void;
 }
 
 export function AttributePanel({
+  featureIdentity = null,
+  featureReadings = [],
+  legendContext = null,
   mapView,
   attributeData,
   selectedAttribute,
@@ -70,24 +77,30 @@ export function AttributePanel({
   isFeaturePinned = false,
   onUnpinFeature,
   hoverNote,
-  debugParams,
   onColorModeChange
 }: AttributePanelProps) {
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia(MOBILE_PANEL_QUERY).matches
       : false
   );
-  const chartsVisible = mobileExpanded || !isMobile;
-  const reduceMotion = useReducedMotion();
+  const panelExpanded = isMobile ? mobileExpanded : !desktopCollapsed;
+  const chartsVisible = panelExpanded;
   const panelId = useId();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const panelToggleRef = useRef<HTMLButtonElement>(null);
+  const panelCloseRef = useRef<HTMLButtonElement>(null);
   const contentId = `${panelId}-content`;
   const distributionId = `${panelId}-distribution`;
   const hasSelection = Boolean(selectedAttribute || selectedClass);
   const modeConfig = getModeConfig(mode, territory);
   const theme = modeConfig.theme;
   const isBinaryView = mapView?.kind === 'binary';
+  const globalScoreView = resolveGlobalScoreView(modeConfig.mapViews, mapView);
+  const globalScore = featureReadings.find((reading) => reading.id === globalScoreView?.id)?.value ?? null;
   const selectedField = selectedAttribute?.split('.')[1];
   const selectedDefinition = modeConfig.classes.flatMap((group) => group.attributes)
     .find((attribute) => attribute.technicalName === selectedField);
@@ -96,9 +109,7 @@ export function AttributePanel({
     || mapView?.field
     || modeConfig.indexField;
   const mapLegendLabel = selectedDefinition?.name || selectedClass || mapView?.label || modeConfig.title;
-  const activeColorScale = getColorScale(colorScale);
   const formatPanelValue = (value: AtlasScoreValue) => formatAtlasScore(value, hasActiveFeature);
-  const showDebugParams = Boolean(debugParams) && import.meta.env.DEV;
   const statusLabel = isFeaturePinned ? 'Objet épinglé' : hasActiveFeature ? 'Survol' : 'Cliquer un objet pour le fixer';
   const orderedClasses = modeConfig.classOrder
     .map((className) => {
@@ -109,14 +120,33 @@ export function AttributePanel({
   const panelStyle = {
     '--analysis-accent': theme.accent,
     '--analysis-accent-dark': theme.accentDark,
+    '--analysis-accent-contrast': theme.accentContrast,
     '--analysis-accent-light': theme.accentLight,
     '--analysis-border': theme.accentBorder,
     '--analysis-background': theme.panelBackground
   } as CSSProperties;
 
   useEffect(() => {
-    if (isFeaturePinned) setMobileExpanded(true);
-  }, [isFeaturePinned]);
+    if (isFeaturePinned) {
+      setMobileExpanded(true);
+      setDesktopCollapsed(false);
+    }
+  }, [isFeaturePinned, featureIdentity?.identifier, featureIdentity?.support]);
+
+  const togglePanel = () => {
+    if (isMobile) setMobileExpanded((previous) => !previous);
+    else setDesktopCollapsed((previous) => !previous);
+    // Keep keyboard focus on a visible control after the desktop toggle changes.
+    requestAnimationFrame(() => {
+      (isMobile || panelExpanded ? panelToggleRef : panelCloseRef).current?.focus();
+    });
+  };
+
+  useEffect(() => {
+    if (isFeaturePinned) {
+      (isMobile ? contentRef : scrollRef).current?.scrollTo({ top: 0 });
+    }
+  }, [isFeaturePinned, featureIdentity?.identifier, featureIdentity?.support, featureIdentity?.title, isMobile]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -129,14 +159,18 @@ export function AttributePanel({
 
   const overview = (
     <section className="analysis-overview" aria-label="Vue d’ensemble">
-      <h2 className="analysis-section-title">Vue d'ensemble</h2>
+      <h2 className="analysis-section-title">{featureIdentity?.title || "Vue d'ensemble"}</h2>
+      {globalScoreView && <p className="analysis-global-score" data-score-field={globalScoreView.field}>
+        <span>{globalScoreView.label}</span>
+        <span>{formatAtlasScore(globalScore, hasActiveFeature)}</span>
+      </p>}
       {chartsVisible && <div className="analysis-radar">
-        <SpiderChart
+        <Suspense fallback={<div style={{ height: 190 }} aria-label="Chargement du profil" />}><SpiderChart
           attributeData={attributeData}
           mode={mode}
           classOrder={modeConfig.classOrder}
           hasActiveFeature={hasActiveFeature}
-        />
+        /></Suspense>
       </div>}
       {hoverNote && <p className="analysis-hover-note">{hoverNote}</p>}
     </section>
@@ -144,30 +178,33 @@ export function AttributePanel({
 
   return (
     <aside
-      className={`attribute-panel-shell analysis-panel${mobileExpanded ? ' is-mobile-open' : ''}`}
+      className={`attribute-panel-shell analysis-panel${mobileExpanded ? ' is-mobile-open' : ''}${!panelExpanded ? ' is-collapsed' : ''}`}
       style={panelStyle}
-      aria-label="Analyse de la carte"
+      aria-label="Légende et profil de l’objet"
     >
       <div className="analysis-panel-frame">
         <button
+          ref={panelToggleRef}
           type="button"
-          className="analysis-mobile-toggle"
-          aria-expanded={mobileExpanded}
+          className="analysis-panel-toggle"
+          aria-expanded={panelExpanded}
+          aria-label={`${panelExpanded ? 'Replier' : 'Ouvrir'} le panneau de légende`}
           aria-controls={contentId}
-          onClick={() => setMobileExpanded((previous) => !previous)}
+          onClick={togglePanel}
         >
           <BarChart3 size={17} aria-hidden="true" />
-          <span>Analyse</span>
-          {isFeaturePinned && <span className="analysis-mobile-pin"><Pin size={13} aria-hidden="true" /> Objet épinglé</span>}
-          <ChevronDown className={mobileExpanded ? 'is-open' : ''} size={17} aria-hidden="true" />
+          <span>Légende</span>
+          {isFeaturePinned && isMobile && <span className="analysis-mobile-pin"><Pin size={13} aria-hidden="true" /> Objet épinglé</span>}
+          <ChevronDown className={panelExpanded ? 'is-open' : ''} size={15} aria-hidden="true" />
         </button>
 
-        <div id={contentId} className="analysis-panel-content">
+        <div ref={contentRef} id={contentId} className="analysis-panel-content" hidden={!panelExpanded}>
           <div className={`analysis-feature-status${isFeaturePinned ? ' is-pinned' : ''}`}>
             <div className="analysis-feature-state" role="status" aria-live="polite">
               {isFeaturePinned && <Pin size={14} aria-hidden="true" />}
               <span>{statusLabel}</span>
             </div>
+            <div className="analysis-panel-actions">
             {isFeaturePinned && (
               <button
                 type="button"
@@ -180,11 +217,17 @@ export function AttributePanel({
                 Libérer
               </button>
             )}
+            {!isMobile && <button ref={panelCloseRef} type="button" className="analysis-panel-close"
+              aria-label="Replier le panneau de légende" aria-expanded={panelExpanded} aria-controls={contentId}
+              title="Replier le panneau de légende" onClick={togglePanel}>
+              <X size={14} aria-hidden="true" />
+            </button>}
+            </div>
           </div>
 
           {!isMobile && overview}
 
-          <div className="analysis-panel-scroll">
+          <div ref={scrollRef} className="analysis-panel-scroll">
             {isMobile && overview}
 
             <section className="analysis-classes" aria-label="Classes et attributs">
@@ -197,8 +240,11 @@ export function AttributePanel({
                 const isClassSelected = selectedClass === className;
                 const expanded = expandedClasses.has(className);
                 const classContentId = `${panelId}-class-${classIndex}`;
+                const visibleAttributes = mode === 'bikeability' && territory === 'grandGeneve'
+                  ? classInfo.attributes.filter((attribute) => attribute.metadata?.include_in_index !== 'false')
+                  : classInfo.attributes;
                 return (
-                  <div key={className} className={`analysis-class${isClassSelected ? ' is-selected' : ''}${expanded ? ' is-expanded' : ''}`}>
+                  <div key={className} className={`analysis-class${isClassSelected ? ' is-selected' : hasSelection ? ' is-unselected' : ''}${expanded ? ' is-expanded' : ''}`}>
                     <div className="analysis-class-row">
                       <button
                         type="button"
@@ -206,9 +252,10 @@ export function AttributePanel({
                         onClick={() => onSelectClass(className)}
                         aria-label={`Cartographier la classe ${className}`}
                         aria-pressed={isClassSelected}
-                        title={`Cartographier la classe ${className}`}
+                        title={isClassSelected ? 'Revenir à l’indice global' : `Cartographier la classe ${className}`}
                       >
-                        <span className="analysis-class-dot" style={{ backgroundColor: classInfo.color }} />
+                        {isClassSelected ? <Check size={15} strokeWidth={2.5} aria-hidden="true" />
+                          : <span className="analysis-class-dot" style={{ '--class-color': classInfo.color } as CSSProperties} />}
                       </button>
                       <button
                         type="button"
@@ -230,7 +277,7 @@ export function AttributePanel({
 
                     {expanded && (
                       <div id={classContentId} className="analysis-class-content">
-                        {classInfo.attributes.map((attr) => {
+                        {visibleAttributes.map((attr) => {
                           const attrKey = `${className}.${attr.technicalName}`;
                           const available = isAtlasAttributeAvailable(attr);
                           const selected = selectedAttribute === attrKey;
@@ -262,11 +309,7 @@ export function AttributePanel({
                               <div className="analysis-attribute-detail">
                                 <span className="analysis-attribute-label">{attr.name}</span>
                                 <div className="analysis-attribute-bar" aria-hidden="true">
-                                  <motion.span
-                                    initial={false}
-                                    animate={{ width: `${value * 100}%` }}
-                                    transition={{ duration: reduceMotion ? 0 : 0.15 }}
-                                  />
+                                  <span style={{ width: `${value * 100}%` }} />
                                 </div>
                               </div>
                               <span className="analysis-score">{available ? formatPanelValue(attr.value) : '—'}</span>
@@ -280,62 +323,31 @@ export function AttributePanel({
               })}
             </section>
 
-            {isBinaryView ? (
-              <section className="analysis-legend atlas-binary-legend" aria-label="Légende du seuil atteint">
-                <h2 className="analysis-map-caption">Seuil atteint</h2>
-                <p className="analysis-legend-note">Conditions minimales de sécurité et d'infrastructure selon le modèle.</p>
-                <div className="analysis-legend-categories">
-                  <span><i style={{ backgroundColor: BINARY_VIEW_COLORS.met }} />Atteint</span>
-                  <span><i style={{ backgroundColor: BINARY_VIEW_COLORS.unmet }} />Non atteint</span>
-                  <span><i style={{ backgroundColor: BINARY_VIEW_COLORS.noData }} />Sans donnée</span>
-                </div>
-                <p className="analysis-legend-note">Lecture des tronçons. Ce seuil ne garantit pas à lui seul la sécurité réelle d'un trajet.</p>
-              </section>
-            ) : (
-              <section className="analysis-legend" aria-label="Légende cartographique">
-                <h2 className="analysis-map-caption" data-map-field={legendField}>{mapLegendLabel}</h2>
-                <button
-                  type="button"
-                  className="analysis-distribution-toggle"
-                  onClick={onToggleDistribution}
-                  aria-expanded={showDistribution}
-                  aria-controls={distributionId}
-                >
-                  <span>Légende <small>({colorMode === 'quantile' ? 'quantiles' : 'linéaire'} · {activeColorScale.label})</small></span>
-                  <ChevronRight className={showDistribution ? 'is-open' : ''} size={14} aria-hidden="true" />
-                </button>
+            {featureIdentity && featureReadings.length > 0 && <details className="analysis-comparison" aria-label="Comparaison des lectures">
+              <summary>Comparer les méthodes</summary>
+              <dl>
+                {featureReadings.map((reading) => <div key={reading.id}>
+                  <dt>{reading.label}</dt>
+                  <dd>{!reading.applicable ? 'Tronçons uniquement' : reading.kind === 'binary'
+                    ? reading.value === 1 ? 'Atteint' : reading.value === 0 ? 'Non atteint' : '—'
+                    : formatAtlasScore(reading.value)}</dd>
+                </div>)}
+              </dl>
+              {modeConfig.mapViews.filter((view) => view.kind === 'score').map((view) =>
+                <p key={view.id}>{view.label} : {view.description}</p>
+              )}
+              <p>Les valeurs sont calculées en amont. Le radar décrit les classes ; sa moyenne n’est pas le score de la Méthode « Socle ».</p>
+              <p>Socle infra se lit sur les tronçons. Il ne garantit pas à lui seul la sécurité réelle d’un trajet.</p>
+            </details>}
 
-                {onColorModeChange && (
-                  <div className="analysis-color-modes" role="group" aria-label="Classement des couleurs">
-                    <button type="button" aria-pressed={colorMode === 'linear'} onClick={() => onColorModeChange('linear')}>Linéaire</button>
-                    <button type="button" aria-pressed={colorMode === 'quantile'} onClick={() => onColorModeChange('quantile')}>Quantile</button>
-                  </div>
-                )}
-                <div className="analysis-scale-labels"><span>Défavorable</span><span>Favorable</span></div>
-                <button
-                  type="button"
-                  className="analysis-color-ramp"
-                  aria-label={`${showDistribution ? 'Masquer' : 'Afficher'} la distribution de ${mapLegendLabel}`}
-                  onClick={onToggleDistribution}
-                >
-                  {activeColorScale.palette.map((color, index) => <span key={index} style={{ backgroundColor: color }} />)}
-                </button>
-                <div className="analysis-scale-labels"><span>0.0</span><span>1.0</span></div>
+            <MapLegend label={mapLegendLabel} field={legendField} binary={isBinaryView}
+              requestedScale={scale} context={legendContext} colorMode={colorMode} colorScale={colorScale}
+              expanded={showDistribution} detailsId={distributionId} onToggle={onToggleDistribution}
+              onColorModeChange={onColorModeChange} />
 
-                {showDistribution && chartsVisible && (
-                  <div id={distributionId} className="analysis-distribution">
-                    {showDebugParams && debugParams && (
-                      <div className="analysis-debug">
-                        <div>scale={scale} | mode={mode} | color={colorMode} | palette={activeColorScale.id}</div>
-                        <div>attr={debugParams.attr} | layer={debugParams.layerId}</div>
-                        <div>th=[{debugParams.thresholds.map((threshold) => threshold.toFixed(2)).join(', ')}]</div>
-                      </div>
-                    )}
-                    <DistributionChart data={distributionData} />
-                  </div>
-                )}
-              </section>
-            )}
+            {showDistribution && !isBinaryView && <LegendDetails id={distributionId}
+              context={legendContext} field={legendField} colorMode={colorMode} colorScale={colorScale}
+              data={distributionData} />}
           </div>
         </div>
       </div>

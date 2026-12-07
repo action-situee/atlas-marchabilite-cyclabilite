@@ -42,6 +42,8 @@
   gap: 4px;
 }
 
+.app-shell .atlas-map-control-buttons[hidden] { display: none; }
+
 .app-shell .atlas-map-controls button,
 .app-shell .atlas-map-controls select {
   flex: 0 0 auto;
@@ -75,33 +77,58 @@
   font-size: 11px;
 }
 
-.app-shell .atlas-map-control-footer {
+.app-shell .atlas-map-scale {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
+  min-height: 40px;
   margin-top: 6px;
 }
 
-.app-shell .atlas-map-selection-hint {
-  max-width: 54ch;
-  padding: 4px 7px;
-  border: 1px solid #D8D2CA;
-  border-radius: 6px;
+/* Keep source credits readable below the analysis panel and beside the scale. */
+.app-shell .maplibregl-ctrl-bottom-right { max-width: calc(100% - 142px); }
+.app-shell .maplibregl-ctrl-attrib {
+  max-width: 100%;
+  padding: 2px 6px;
+  color: #35453b;
+  font: 10px/1.4 Arial, sans-serif;
   background: rgba(255, 255, 255, 0.96);
-  color: #334C3D;
-  font-size: 11px;
-  line-height: 1.35;
+}
+.app-shell .maplibregl-ctrl-attrib a { color: #35453b; }
+.app-shell .maplibregl-ctrl-attrib a:focus-visible { outline: 2px solid #173828; outline-offset: 1px; }
+
+@media (max-width: 1100px) {
+  .app-shell .map-controls.atlas-map-controls { width: max-content; }
+  .app-shell .atlas-map-controls-groups { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .app-shell .atlas-map-control-group { width: 168px; padding: 0; }
+  .app-shell .atlas-map-control-group.is-expanded { width: 280px; }
+  .app-shell .atlas-map-control-buttons { padding: 0 5px 5px; }
+  .app-shell .atlas-map-control-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #173828;
+    font-size: 12px;
+    text-align: left;
+  }
+  .app-shell .atlas-map-control-toggle:hover { background: #f4f7f3; }
+  .app-shell .atlas-map-control-toggle .is-open { transform: rotate(180deg); }
+  .app-shell .atlas-map-export-control { align-self: flex-start; padding-bottom: 0; }
 }
 
 @media (max-width: 760px) {
   .app-shell .map-controls.atlas-map-controls {
     left: 10px;
-    right: 10px;
+    right: auto;
     bottom: 18px;
-    width: auto;
-    max-width: none;
+    width: max-content;
+    max-width: calc(100% - 20px);
   }
 
   .app-shell .atlas-map-controls-groups {
@@ -128,11 +155,13 @@
     min-width: 40px;
   }
 
-  .app-shell .atlas-map-export-control {
-    padding-bottom: 6px;
-  }
+}
 
-  .app-shell .atlas-map-selection-hint {
-    flex: 1 1 220px;
+@media (max-height: 600px) {
+  .app-shell .map-controls.atlas-map-controls {
+    max-height: calc(100dvh - var(--app-header-height) - 64px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
   }
 }

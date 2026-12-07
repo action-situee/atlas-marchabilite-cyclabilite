@@ -1,0 +1,21 @@
+.atlas-method-label-short { display: none; }
+.atlas-method-preview {
+  position: fixed;
+  z-index: 60;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid #8aa894;
+  border-radius: 6px;
+  background: #fff;
+  color: #173828;
+  box-shadow: 0 4px 16px #17382826;
+  font: 12px/1.5 Arial, sans-serif;
+}
+.atlas-method-preview p { margin: 0; }
+.atlas-method-preview .atlas-method-preview-title { margin-bottom: 6px; font-weight: 600; }
+@media (min-width: 901px) and (max-width: 1440px), (max-width: 540px) {
+  .atlas-method-label-full { display: none; }
+  .atlas-method-label-short { display: inline; }
+}

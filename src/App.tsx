@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Map } from './components/Map';
 import { AttributePanel } from './components/AttributePanel';
-import { InfoDialog } from './components/InfoDialog';
+const InfoDialog = lazy(() => import('./components/InfoDialog').then((module) => ({ default: module.InfoDialog })));
 import { AppHeader } from './components/AppHeader';
 import type { DistributionData } from './components/DistributionChart';
 import { applySeoForMode } from './seo';
 import type { AtlasColorScale } from './colors';
 import { formatAtlasScore } from './utils/scores.mjs';
+import { resolveGlobalScoreView } from './utils/mapViews.mjs';
 import {
   buildEmptyScores,
   isAtlasAttributeAvailable,
   getModeConfig,
   type AnalysisTerritory,
-  type AtlasDebugParams,
+  type AtlasFeatureIdentity,
+  type AtlasMapLegendContext,
+  type AtlasMapReading,
   type AtlasMode,
   type AtlasMapView,
   type AtlasScale,
@@ -29,13 +32,14 @@ const MODE_PATHS: Record<AtlasMode, string> = {
   bikeability: '/cyclabilite'
 };
 const DEFAULT_SCALE: AtlasScale = 'segment';
+const DEFAULT_MODE: AtlasMode = 'bikeability';
 const DEFAULT_TERRITORY_BY_MODE: Record<AtlasMode, AnalysisTerritory> = {
   walkability: 'grandGeneve',
   bikeability: 'grandGeneve'
 };
 const DEFAULT_COLOR_SCALE_BY_MODE: Record<AtlasMode, AtlasColorScale> = {
   walkability: 'redGreen',
-  bikeability: 'blueGold'
+  bikeability: 'redGreen'
 };
 
 const getModeFromHash = (hash: string): AtlasMode | null => {
@@ -53,7 +57,7 @@ const getModeFromPathname = (pathname: string): AtlasMode => {
   if (normalizedPath === MODE_PATHS.walkability || normalizedPath.startsWith(`${MODE_PATHS.walkability}/`)) {
     return 'walkability';
   }
-  return 'walkability';
+  return DEFAULT_MODE;
 };
 
 const getModeFromLocation = (location: Location): AtlasMode => {
@@ -76,6 +80,7 @@ export default function App() {
   const [selectedAttribute, setSelectedAttribute] = useState<string | null>(null);
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [infoRequested, setInfoRequested] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(76);
   const [isFeaturePinned, setIsFeaturePinned] = useState(false);
   const [clearPinnedToken, setClearPinnedToken] = useState(0);
@@ -89,10 +94,12 @@ export default function App() {
   const [distributionData, setDistributionData] = useState<DistributionData | null>(null);
   const [colorMode, setColorMode] = useState<'linear' | 'quantile'>('quantile');
   const [colorScale, setColorScale] = useState<AtlasColorScale>(() => DEFAULT_COLOR_SCALE_BY_MODE[getModeFromLocation(window.location)]);
-  const [debugParams, setDebugParams] = useState<AtlasDebugParams | null>(null);
   const [hasHoveredFeature, setHasHoveredFeature] = useState(false);
   const [hoveredIndexScore, setHoveredIndexScore] = useState<AtlasScoreValue>(null);
   const [hoveredFeatureNote, setHoveredFeatureNote] = useState<string | null>(null);
+  const [featureIdentity, setFeatureIdentity] = useState<AtlasFeatureIdentity | null>(null);
+  const [featureReadings, setFeatureReadings] = useState<AtlasMapReading[]>([]);
+  const [legendContext, setLegendContext] = useState<AtlasMapLegendContext | null>(null);
   const [mapViewId, setMapViewId] = useState<string | null>(null);
   const previousScoreView = useRef('hierarchised');
   const scaleBeforeBinaryView = useRef<AtlasScale>(DEFAULT_SCALE);
@@ -124,14 +131,15 @@ export default function App() {
   const hasCarreau200 = hasSource(modeConfig.sources.carreau200);
   const hasZoneTrafic = hasSource(modeConfig.sources.zoneTrafic);
 
+  const globalScoreView = resolveGlobalScoreView(modeConfig.mapViews, mapView);
   const globalScore = modeConfig.scorePolicy === 'as_delivered'
-    ? hoveredIndexScore
+    ? mapView ? featureReadings.find((reading) => reading.id === globalScoreView?.id)?.value ?? null : hoveredIndexScore
     : calculateGlobalScore(attributeData);
-  const globalScoreLabel = isBinaryView
-    ? hasHoveredFeature && globalScore === 1 ? 'Atteint' : hasHoveredFeature && globalScore === 0 ? 'Non atteint' : '—'
-    : formatAtlasScore(globalScore, hasHoveredFeature);
+  const globalScoreLabel = formatAtlasScore(globalScore, hasHoveredFeature);
 
   const clearHover = () => {
+    setFeatureIdentity(null);
+    setFeatureReadings([]);
     setHoveredIndexScore(null);
     setHasHoveredFeature(false);
     setHoveredFeatureNote(null);
@@ -226,10 +234,6 @@ export default function App() {
     syncModeUrl(nextMode);
   };
 
-  const resetScaleToDefault = () => {
-    setScale(DEFAULT_SCALE);
-  };
-
   useEffect(() => {
     const syncModeFromUrl = () => {
       const nextMode = getModeFromLocation(window.location);
@@ -256,7 +260,6 @@ export default function App() {
     setSelectedClass(null);
     setExpandedClasses(new Set());
     setDistributionData(null);
-    setDebugParams(null);
     setAttributeData(buildEmptyScores(mode, territory));
     setHasHoveredFeature(false);
     setHoveredFeatureNote(null);
@@ -266,6 +269,8 @@ export default function App() {
 
   useEffect(() => {
     setAttributeData(buildEmptyScores(mode, territory));
+    setFeatureIdentity(null);
+    setFeatureReadings([]);
     setHoveredIndexScore(null);
     setHasHoveredFeature(false);
     setHoveredFeatureNote(null);
@@ -321,9 +326,13 @@ export default function App() {
         availableCarreau200={hasCarreau200}
         availableZoneTrafic={hasZoneTrafic}
         scoreLabel={globalScoreLabel}
-        scoreField={mapView?.field || modeConfig.indexField}
+        scoreTitle={isBinaryView ? globalScoreView?.shortLabel || 'Indice global' : modeConfig.scorePolicy === 'as_delivered' ? 'Indice global' : 'Moy. classes'}
+        scoreDescription={isBinaryView ? `Indice « ${globalScoreView?.label || 'indisponible'} » de l’objet ; la carte affiche le socle minimal atteint ou non atteint.` : modeConfig.scorePolicy === 'as_delivered'
+          ? `Indice global de l’objet (${globalScoreView?.label.toLowerCase() || 'cyclabilité'}), indépendamment de la classe ou de l’attribut cartographié.`
+          : 'Moyenne simple des classes du profil. Cette valeur peut différer de l’indice cartographié.'}
+        scoreField={globalScoreView?.field || modeConfig.indexField}
         hasActiveFeature={hasHoveredFeature}
-        onInfo={() => setInfoOpen(true)}
+        onInfo={() => { setInfoRequested(true); setInfoOpen(true); }}
         onHeightChange={setHeaderHeight}
       />
 
@@ -343,6 +352,8 @@ export default function App() {
         onColorScaleChange={setColorScale}
         showDistribution={showDistribution && !isBinaryView}
         onHoverSegment={(segment) => {
+          setFeatureIdentity(segment?.identity ?? null);
+          setFeatureReadings(segment?.readings ?? []);
           if (segment && segment.scores) {
             setAttributeData(segment.scores);
             setHoveredIndexScore(segment.indexScore);
@@ -355,13 +366,17 @@ export default function App() {
             setHoveredFeatureNote(segment?.hoverNote ?? null);
           }
         }}
-        onResetScaleToDefault={resetScaleToDefault}
         onDistributionRequest={setDistributionData}
-        onDebugParamsChange={setDebugParams}
+        onLegendContextChange={(context) => setLegendContext((previous) =>
+          JSON.stringify(previous) === JSON.stringify(context) ? previous : context
+        )}
       />
 
       {/* Attribute Panel */}
       <AttributePanel
+        featureIdentity={featureIdentity}
+        featureReadings={featureReadings}
+        legendContext={legendContext?.mode === mode && legendContext.territory === territory ? legendContext : null}
         isFeaturePinned={isFeaturePinned}
         onUnpinFeature={() => setClearPinnedToken((token) => token + 1)}
         mapView={mapView}
@@ -384,11 +399,10 @@ export default function App() {
         colorMode={colorMode}
         colorScale={colorScale}
         onColorModeChange={setColorMode}
-        debugParams={debugParams || undefined}
       />
 
       {/* Info Dialog */}
-      <InfoDialog open={infoOpen} onOpenChange={setInfoOpen} mode={mode} territory={territory} />
+      {infoRequested && <Suspense fallback={null}><InfoDialog open={infoOpen} onOpenChange={setInfoOpen} mode={mode} territory={territory} /></Suspense>}
     </div>
   );
 }

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "tilesVersion": "20261202-bike-gg-weights",
+  "description": "Tuiles locales Cyclabilité GG, contrôlées le 7 décembre 2026 ; les autres couples sont inchangés.",
+  "datasets": [
+    {
+      "envKey": "VITE_PM_TILES_BIKE_SEGMENT",
+      "filename": "bike_agglo_segment.pmtiles",
+      "bytes": 201162646,
+      "sha256": "6afe2674a7ddce1957e8c022b89d265811b51f17f5a9aace1276b918a474774a"
+    },
+    {
+      "envKey": "VITE_PM_TILES_BIKE_CARREAU200",
+      "filename": "bike_agglo_carreau200.pmtiles",
+      "bytes": 93914283,
+      "sha256": "4afc2ba9c1c81430ff3e259a59612c2db4880b74f1261bfbe53d34c1cad4f8ed"
+    },
+    {
+      "envKey": "VITE_PM_TILES_BIKE_INFRACOMMUNAL",
+      "filename": "bike_agglo_infracommunal.pmtiles",
+      "bytes": 4002413,
+      "sha256": "8d1e08502bc32e13ae801df4e3dfa1368dd9c7868fed23d027a32fc2d9f5e48e"
+    }
+  ]
+}

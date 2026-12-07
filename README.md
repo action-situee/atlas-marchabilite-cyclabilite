@@ -10,7 +10,7 @@ Avec les dépendances et les tuiles déjà présentes, lancer uniquement le serv
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Ouvrir `/cyclabilite` ou `/marchabilite` sur l'URL retournée par Vite, dans le navigateur intégré à Codex. L'ouverture automatique du navigateur système est désactivée. Si le port est occupé, vérifier d'abord le serveur existant.
+Ouvrir `/cyclabilite` ou `/marchabilite` sur l'URL retournée par Vite, dans le navigateur intégré à Codex. Sans choix d'indice dans l'URL, l'application ouvre la cyclabilité Grand Genève avec la lecture Méthode Socle. L'ouverture automatique du navigateur système est désactivée. Si le port est occupé, vérifier d'abord le serveur existant.
 
 Pour une première installation des dépendances :
 
@@ -18,7 +18,7 @@ Pour une première installation des dépendances :
 npm ci
 ```
 
-Le workflow du dépôt utilise Node.js 20. Les tuiles PMTiles peuvent être servies directement par Vite depuis `public/tiles/` : Martin n'est pas nécessaire dans cette configuration. Les fonds de carte et le logo utilisent des services externes ; un serveur local ne constitue pas un fonctionnement hors ligne.
+Le projet et son workflow utilisent Node.js 22 ou plus récent. Les tuiles PMTiles peuvent être servies directement par Vite depuis `public/tiles/` : Martin n'est pas nécessaire dans cette configuration. Les fonds de carte et le logo utilisent des services externes ; un serveur local ne constitue pas un fonctionnement hors ligne. Le fond initial est OpenFreeMap Bright en 2D, avec les libellés visibles. Les crédits OpenFreeMap, OpenMapTiles et OpenStreetMap restent visibles dans la carte et dans le cartouche des exports PNG A3. Voir la [documentation OpenFreeMap](https://openfreemap.org/quick_start/).
 
 ## Répartition des fichiers
 
@@ -50,17 +50,19 @@ npm test
 
 Les métadonnées documentaires sont distinctes des scores calculés en amont. Modifier un poids documentaire ne recalcule pas l'indice. Les métadonnées inconnues restent à compléter ; `available` ne prouve pas l'inclusion dans le calcul scientifique.
 
-La politique `score_policy` du catalogue définit la restitution des valeurs. Pour vélo/GG, `as_delivered` affiche directement les scores livrés ; la carte et la pastille Score suivent le champ de lecture choisi, avec `bike_index_hierarchised` par défaut. Les trois autres catalogues conservent le comportement `legacy_minmax` : renormalisation du panneau et moyenne des classes dans l'en-tête. Voir le [document de design](design.md).
+La politique `score_policy` du catalogue définit la restitution des valeurs. Pour vélo/GG, `as_delivered` affiche directement les scores livrés ; la carte sans sélection de détail suit le champ de lecture choisi, avec `bike_index_hierarchised` par défaut. Le score global suit les deux lectures d’indice ; dans Socle infra, il reste celui de Méthode "Socle" tandis que la carte montre le booléen. Les trois autres catalogues conservent le comportement `legacy_minmax` : renormalisation du panneau et valeur « Moy. classes » dans l’en-tête. Voir le [document de design](design.md).
 
 ### Trois lectures pour la cyclabilité GG
 
 Depuis l'évolution du 2 décembre 2026, trois boutons exclusifs, proposés uniquement en cyclabilité/Grand Genève, lisent les champs définis dans [map_views.json](catalogs/cyclability/AggloGG/map_views.json) :
 
-- Classique : `bike_index`, attributs pondérés, puis moyenne des classes.
-- Hiérarchisé, lecture par défaut : `bike_index_hierarchised`, priorité aux conditions minimales du modèle, puis aux autres attributs.
-- Seuil atteint : `seuil_atteint`, lecture binaire des conditions minimales du modèle. Ce seuil ne garantit pas à lui seul la sécurité réelle d'un trajet.
+- Méthode équilibrée : `bike_index`, attributs pondérés au sein des classes, puis moyenne des classes à poids égal.
+- Méthode "Socle", lecture par défaut : `bike_index_hierarchised`, socle infrastructurel et sécuritaire évalué d’abord, puis attractivité, confort et équipements si le socle est atteint.
+- Socle infra : `seuil_atteint`, lecture binaire des conditions minimales du modèle. Ce seuil ne garantit pas à lui seul la sécurité réelle d'un trajet.
 
-Ces valeurs sont livrées et ne sont pas recalculées par l'interface. La vue Seuil atteint est limitée aux tronçons : les valeurs agrégées sur grille et secteurs peuvent être fractionnaires. Dans cette vue, Quartier et Secteur sont temporairement désactivés, la grille hybride n'est pas utilisée et la palette vert/brun/gris est fixe. La légende et l'export s'adaptent à la lecture choisie. Voir [design.md](design.md) et [la note de livraison](docs/livraisons/2026-12-02-cyclabilite-gg.md).
+Le panneau identifie l’objet avec les noms livrés et un volet Identification. Pour vélo/GG, le volet Comparer les méthodes, replié par défaut après les classes, compare les deux indices du même objet et son seuil (tronçons uniquement). La légende compacte reste en bas du panneau : variable cartographiée, support effectif et repères des couleurs. Détails présente toutes les bornes, leur provenance et la distribution des objets chargés.
+
+Ces valeurs sont livrées et ne sont pas recalculées par l'interface. La vue Socle infra est limitée aux tronçons : les valeurs agrégées sur grille et secteurs peuvent être fractionnaires. Dans cette vue, Quartier et Secteur sont temporairement désactivés, la grille hybride n'est pas utilisée et la palette vert/rouge/gris est fixe. La légende et l'export s'adaptent à la lecture choisie. Voir [design.md](design.md) et [la note de livraison](docs/livraisons/2026-12-02-cyclabilite-gg.md).
 
 ## Consultation et navigation
 
@@ -116,13 +118,16 @@ Une URL TileJSON configurée est prioritaire sur PMTiles. Martin est une alterna
 ## Validation et publication
 
 ```sh
-npm run catalogs:check
-npm test
-npm run build
+npm run check
+npm audit --audit-level=moderate
+npm run build:release
+npm run release:check
 git diff --check
 ```
 
-Pour inspecter le build local, `npm exec vite -- preview --host 127.0.0.1 --port 4173 --strictPort` lance un serveur de prévisualisation. Ouvrir l'URL retournée dans Codex.
+Pour inspecter le build avec les sources R2, `npm exec vite -- preview --host 127.0.0.1 --port 4173 --strictPort` lance un serveur de prévisualisation. Ouvrir l'URL retournée dans Codex. Les tuiles locales sont servies par le serveur de développement, mais exclues de `build/` : utiliser `npm run dev` pour contrôler ces données avant téléversement.
+
+Le [contrôle du 7 décembre 2026](docs/PREDEPLOY-2026-12-07.md) décrit les corrections, validations et limites. Le précontrôle R2 bloque actuellement la publication : les trois PMTiles Cyclabilité GG distantes doivent être remplacées par la livraison locale.
 
 L'application est configurée pour Cloudflare Pages et les grandes tuiles pour R2. Le [guide de déploiement](docs/DEPLOYMENT.md) précise les variables, le cache et les vérifications de publication. Un push Git ne suffit pas à attester la version effectivement servie.
 

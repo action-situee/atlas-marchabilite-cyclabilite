@@ -10,12 +10,15 @@ import { Box, CircleSlash, Compass, Download, Maximize2, Palette, Star, ZoomIn, 
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './MapControls.css';
+import { MapControlGroup } from './MapControlGroup';
 import { PMTiles, Protocol } from 'pmtiles';
 import type { DistributionData } from './DistributionChart';
 import { computeStats, type DataStats } from '../utils/normalize';
 import { deliveredColorInput, readPanelScore } from '../utils/scores.mjs';
 import { BINARY_VIEW_COLORS, binaryColorExpression, readMapViewValue } from '../utils/mapViews.mjs';
 import { featureSelectionKey } from '../utils/mapSelection.mjs';
+import { OPENFREEMAP_BRIGHT_STYLE, OPENFREEMAP_ATTRIBUTION, isOpenFreeMap, basemapExportCredits, basemapRoadLayers, basemapRoadReferenceLayers, atlasLayerOrder } from '../utils/basemaps.mjs';
+import { describeAtlasFeature, readFeatureComparisons } from '../utils/analysis.mjs';
 import {
   MODE_CONFIGS,
   getModeConfig,
@@ -23,6 +26,9 @@ import {
   getClassFieldMap,
   type AnalysisTerritory,
   type AtlasDebugParams,
+  type AtlasFeatureIdentity,
+  type AtlasMapLegendContext,
+  type AtlasMapReading,
   type AtlasMode,
   type AtlasMapView,
   type AtlasScale,
@@ -30,7 +36,7 @@ import {
   type AtlasScores
 } from '../config/modes';
 
-type BasemapMode = 'voyager' | 'swissLight' | 'swissImagery' | 'openFreeMap3d' | 'none';
+type BasemapMode = 'openFreeMapBright' | 'voyager' | 'swissLight' | 'swissImagery' | 'openFreeMap3d' | 'none';
 type CameraState = {
   center: [number, number];
   zoom: number;
@@ -60,7 +66,10 @@ type ExportSaveChoice =
   | { type: 'file'; handle: ExportFileHandle }
   | { type: 'cancelled' };
 
-type SpatialUnit = 'segment' | 'carreau200';
+const COMPACT_MAP_CONTROLS_QUERY = '(max-width: 1100px)';
+type ControlGroup = 'navigation' | 'appearance' | 'layers';
+
+type SpatialUnit = AtlasScale;
 type ProveloQualificationKey = 'rustineDor' | 'pneuCreuve';
 
 type ProveloQualificationState = Record<ProveloQualificationKey, boolean>;
@@ -83,6 +92,8 @@ interface HoveredAtlasFeature {
   spatial_unit: SpatialUnit;
   scores: AtlasScores | null;
   indexScore: AtlasScoreValue;
+  identity: AtlasFeatureIdentity;
+  readings: AtlasMapReading[];
   hoverNote?: string | null;
   isMasked?: boolean;
 }
@@ -112,7 +123,7 @@ const DEFAULT_PITCH = 0;
 const DEFAULT_VOYAGER_STYLE = 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
 const DEFAULT_SWISS_LIGHT_STYLE = 'https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json';
 const DEFAULT_SWISS_IMAGERY_STYLE = 'https://vectortiles.geo.admin.ch/styles/ch.swisstopo.imagerybasemap.vt/style.json';
-const DEFAULT_OPENFREEMAP_3D_STYLE = 'https://tiles.openfreemap.org/styles/bright';
+const DEFAULT_OPENFREEMAP_3D_STYLE = OPENFREEMAP_BRIGHT_STYLE;
 const DEFAULT_OPENFREEMAP_PLANET_SOURCE = 'https://tiles.openfreemap.org/planet';
 const ACTION_SITUEE_LOGO_URL = 'https://raw.githubusercontent.com/action-situee/assets/380a38d67ffe6f8270cf52c0d9431d1f05f3b12e/images/Fichier_36-5.svg';
 const GENF_LOGO_URL = 'https://raw.githubusercontent.com/action-situee/assets/refs/heads/main/images/Logo_Genf.svg';
@@ -185,14 +196,8 @@ const carreauOutlineOpacity = [
   SCALE_BLEND_END, 0,
   12, 0
 ];
-const LABEL_LAYER_PATTERN = /country|state|province|region|place|settlement|locality|commune|municipality|city|town|village|hamlet|admin|airport|airfield|aerodrome|aeroway/i;
 const PLACE_LABEL_LAYER_PATTERN = /country|state|province|region|place|settlement|locality|commune|municipality|city|town|village|hamlet|admin/i;
 const ADDRESS_LABEL_LAYER_PATTERN = /address|addr|house.?number|housenumber|building.?number/i;
-const WATER_LAYER_PATTERN = /water|lake|ocean|river|canal|stream|reservoir/i;
-const TRANSPORT_LAYER_PATTERN = /road|street|highway|motorway|trunk|primary|secondary|tertiary|rail|railway/i;
-const BASEMAP_ROAD_LAYER_PATTERN = /road|street|highway|motorway|trunk|primary|secondary|tertiary|minor|major|service|path/i;
-const BASEMAP_ROAD_SOURCE_LAYER_PATTERN = /transportation|transport|road|street|highway/i;
-const BASEMAP_ROAD_EXCLUDE_PATTERN = /(^|[-_])rail(way)?($|[-_])|ferry|aerialway|runway|aeroway/i;
 const MUTED_BASEMAP_ROAD_COLOR = '#CFCFCC';
 const MUTED_BASEMAP_ROAD_OPACITY = 0.34;
 const MUTED_BASEMAP_ROAD_CASING_OPACITY = 0.22;
@@ -214,9 +219,9 @@ interface MapProps {
   onFeaturePinnedChange?: (pinned: boolean) => void;
   clearPinnedToken?: number;
   onControlsSpaceChange?: (space: number) => void;
-  onResetScaleToDefault?: () => void;
   onDistributionRequest?: (data: DistributionData | null) => void;
   onDebugParamsChange?: (params: AtlasDebugParams) => void;
+  onLegendContextChange?: (context: AtlasMapLegendContext) => void;
   onStatsUpdate?: (stats: Record<string, DataStats>) => void;
 }
 
@@ -235,9 +240,9 @@ export function Map({
   onFeaturePinnedChange,
   clearPinnedToken = 0,
   onControlsSpaceChange,
-  onResetScaleToDefault,
   onDistributionRequest,
   onDebugParamsChange,
+  onLegendContextChange,
   onStatsUpdate
 }: MapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -245,6 +250,7 @@ export function Map({
   const scaleHostRef = useRef<HTMLDivElement>(null);
   const mapControlsRef = useRef<HTMLDivElement>(null);
   const controlsSpaceChangeRef = useRef(onControlsSpaceChange);
+  const legendContextChangeRef = useRef(onLegendContextChange);
   const modeRef = useRef<AtlasMode>(mode);
   const territoryRef = useRef<AnalysisTerritory>(territory);
   const effectiveMapView = mode === 'bikeability' && territory === 'grandGeneve' ? mapView : null;
@@ -262,7 +268,7 @@ export function Map({
   const pinnedFeatureRef = useRef<PinnedAtlasFeature | null>(null);
   const featurePinnedChangeRef = useRef(onFeaturePinnedChange);
   const distributionRequestRef = useRef(onDistributionRequest);
-  const showLabelsRef = useRef(false);
+  const showLabelsRef = useRef(true);
   const showPerimeterRef = useRef(false);
   const showDistributionRef = useRef(showDistribution);
   const showCorridorMaskOverviewRef = useRef(false);
@@ -282,7 +288,7 @@ export function Map({
   const loadingTimeoutRef = useRef<number | null>(null);
   const protocolRef = useRef<Protocol | null>(null);
   const displayScaleRef = useRef<AtlasScale>(scale);
-  const basemapRef = useRef<BasemapMode>('voyager');
+  const basemapRef = useRef<BasemapMode>('openFreeMapBright');
   const thresholdManifestRef = useRef<AttributeThresholdManifest | null>(null);
   const thresholdManifestLoadedRef = useRef(false);
   const corridorOverviewDataRef = useRef<{ corridors: any; mask: any } | null>(null);
@@ -303,8 +309,8 @@ export function Map({
   const [loadingStage, setLoadingStage] = useState<'initial' | 'tiles' | 'quantiles' | 'distribution' | 'done'>('initial');
   const [loadingDetail, setLoadingDetail] = useState('');
   const [attributeStats, setAttributeStats] = useState<Record<string, DataStats>>({});
-  const [basemap, setBasemap] = useState<BasemapMode>('voyager');
-  const [showLabels, setShowLabels] = useState(false);
+  const [basemap, setBasemap] = useState<BasemapMode>('openFreeMapBright');
+  const [showLabels, setShowLabels] = useState(true);
   const [showPerimeter, setShowPerimeter] = useState(true);
   const [showCorridorMaskOverview, setShowCorridorMaskOverview] = useState(false);
   const [proveloQualificationState, setProveloQualificationState] = useState<ProveloQualificationState>(EMPTY_PROVELO_QUALIFICATIONS);
@@ -314,7 +320,22 @@ export function Map({
   const [labelsAvailable, setLabelsAvailable] = useState(true);
   const [cameraDebug, setCameraDebug] = useState<CameraState>(cameraStateRef.current);
   const [cursorDebug, setCursorDebug] = useState<{ lng: number; lat: number } | null>(null);
-  const [featurePinned, setFeaturePinned] = useState(false);
+  const [compactControls, setCompactControls] = useState(() => window.matchMedia(COMPACT_MAP_CONTROLS_QUERY).matches);
+  const [expandedControlGroup, setExpandedControlGroup] = useState<ControlGroup | null>(null);
+
+  useEffect(() => {
+    const query = window.matchMedia(COMPACT_MAP_CONTROLS_QUERY);
+    const updateLayout = () => {
+      setCompactControls(query.matches);
+      setExpandedControlGroup(null);
+    };
+    query.addEventListener('change', updateLayout);
+    return () => query.removeEventListener('change', updateLayout);
+  }, []);
+
+  const toggleControlGroup = (group: ControlGroup) => {
+    setExpandedControlGroup((previous) => previous === group ? null : group);
+  };
 
   const exportContextRef = useRef({ signature: '', revision: 0 });
   const exportContextSignature = JSON.stringify([
@@ -341,6 +362,7 @@ export function Map({
   hoverSegmentRef.current = onHoverSegment;
   featurePinnedChangeRef.current = onFeaturePinnedChange;
   controlsSpaceChangeRef.current = onControlsSpaceChange;
+  legendContextChangeRef.current = onLegendContextChange;
   distributionRequestRef.current = onDistributionRequest;
   showDistributionRef.current = showDistribution;
   showLabelsRef.current = showLabels;
@@ -459,6 +481,9 @@ export function Map({
     }
     if (currentBasemap === 'swissImagery') {
       return resolveStyleUrl(env.VITE_MAP_STYLE_SWISS_IMAGERY || DEFAULT_SWISS_IMAGERY_STYLE);
+    }
+    if (currentBasemap === 'openFreeMapBright') {
+      return resolveStyleUrl(env.VITE_MAP_STYLE_OPENFREEMAP_BRIGHT || OPENFREEMAP_BRIGHT_STYLE);
     }
     if (currentBasemap === 'openFreeMap3d') {
       return resolveStyleUrl(env.VITE_MAP_STYLE_3D || DEFAULT_OPENFREEMAP_3D_STYLE);
@@ -747,6 +772,8 @@ export function Map({
       spatial_unit: spatialUnit,
       scores: hideScores ? null : buildScoresFromProperties(properties),
       indexScore: hideScores ? null : readMapViewValue(properties[currentIndexField()], mapViewRef.current),
+      identity: describeAtlasFeature(properties, spatialUnit, feature.id),
+      readings: readFeatureComparisons(properties, getModeConfig(modeRef.current, territoryRef.current).mapViews, spatialUnit, hideScores),
       hoverNote: hideScores ? SEGMENT_MASK_HOVER_NOTE : null,
       isMasked: hideScores
     };
@@ -789,7 +816,6 @@ export function Map({
     const wasPinned = pinnedFeatureRef.current !== null;
     pinnedFeatureRef.current = null;
     if (wasPinned) {
-      setFeaturePinned(false);
       featurePinnedChangeRef.current?.(false);
     }
     if (map?.getSource(PINNED_SOURCE_ID)) updatePinnedOverlay(map);
@@ -804,7 +830,7 @@ export function Map({
       bearing: map.getBearing(),
       pitch: map.getPitch()
     };
-    setCameraDebug(cameraStateRef.current);
+    if (import.meta.env.DEV) setCameraDebug(cameraStateRef.current);
     setBearing(cameraStateRef.current.bearing);
     setPitch(cameraStateRef.current.pitch);
   };
@@ -815,13 +841,7 @@ export function Map({
       if (layer.type !== 'symbol') return false;
       return typeof layer.layout?.['text-field'] !== 'undefined';
     });
-    return textLayers
-      .filter((layer: any) => {
-        const layerId = String(layer.id || '');
-        const sourceLayer = String(layer['source-layer'] || '');
-        return LABEL_LAYER_PATTERN.test(layerId) || LABEL_LAYER_PATTERN.test(sourceLayer);
-      })
-      .map((layer: any) => layer.id);
+    return textLayers.map((layer: any) => layer.id);
   };
 
   const getPlaceLabelLayerIds = (map: any) => {
@@ -934,10 +954,12 @@ export function Map({
 
   const applyTextLayerVisibility = (map: any, visible: boolean) => {
     const labelLayerIds = getLabelLayerIds(map);
-    setLabelsAvailable(labelLayerIds.length > 0);
-    for (const layerId of labelLayerIds) {
+    const roadReferenceIds = new Set<string>(basemapRoadReferenceLayers(map.getStyle()?.layers || [])
+      .map((layer: any) => layer.id));
+    setLabelsAvailable(labelLayerIds.some((id: string) => !roadReferenceIds.has(id)));
+    for (const layerId of new Set([...labelLayerIds, ...roadReferenceIds])) {
       if (map.getLayer(layerId)) {
-        map.setLayoutProperty(layerId, 'visibility', visible ? 'visible' : 'none');
+        map.setLayoutProperty(layerId, 'visibility', visible && !roadReferenceIds.has(layerId) ? 'visible' : 'none');
       }
     }
     if (basemapRef.current === 'openFreeMap3d') {
@@ -949,73 +971,11 @@ export function Map({
     }
   };
 
-  const move3dBuildingsAboveGroundLayers = (map: any) => {
-    if (map.getLayer(OPENFREEMAP_3D_LAYER_ID)) {
-      map.moveLayer(OPENFREEMAP_3D_LAYER_ID);
-    }
-  };
-
-  const moveLabelLayersToTop = (map: any) => {
-    const labelLayerIds = getLabelLayerIds(map);
-    for (const layerId of labelLayerIds) {
-      if (map.getLayer(layerId)) {
-        map.moveLayer(layerId);
-      }
-    }
-  };
-
-  const getWaterLayerIds = (map: any) => {
-    const layers = map.getStyle()?.layers || [];
-    return layers
-      .filter((layer: any) => {
-        if (!['fill', 'line'].includes(layer.type)) return false;
-        const layerId = String(layer.id || '');
-        const sourceLayer = String(layer['source-layer'] || '');
-        return WATER_LAYER_PATTERN.test(layerId) || WATER_LAYER_PATTERN.test(sourceLayer);
-      })
-      .map((layer: any) => layer.id);
-  };
-
-  const moveWaterLayersAboveAtlas = (map: any) => {
-    const waterLayerIds = getWaterLayerIds(map);
-    for (const layerId of waterLayerIds) {
-      if (map.getLayer(layerId)) {
-        map.moveLayer(layerId);
-      }
-    }
-  };
-
-  const getTransportLayerIds = (map: any) => {
-    const layers = map.getStyle()?.layers || [];
-    return layers
-      .filter((layer: any) => {
-        if (layer.type !== 'line') return false;
-        const layerId = String(layer.id || '');
-        const sourceLayer = String(layer['source-layer'] || '');
-        return TRANSPORT_LAYER_PATTERN.test(layerId) || TRANSPORT_LAYER_PATTERN.test(sourceLayer);
-      })
-      .map((layer: any) => layer.id)
-      .filter((layerId: string) => !layerId.startsWith('corridor') && !layerId.startsWith('provelo') && !layerId.startsWith('perimeter') && !layerId.startsWith('segments') && !layerId.startsWith('carreau200') && !layerId.startsWith('zones-'));
-  };
-
-  const getBasemapRoadLayerIds = (map: any) => {
-    const layers = map.getStyle()?.layers || [];
-    return layers
-      .filter((layer: any) => {
-        if (layer.type !== 'line') return false;
-        const layerId = String(layer.id || '');
-        const sourceLayer = String(layer['source-layer'] || '');
-        if (BASEMAP_ROAD_EXCLUDE_PATTERN.test(layerId) || BASEMAP_ROAD_EXCLUDE_PATTERN.test(sourceLayer)) return false;
-        return BASEMAP_ROAD_LAYER_PATTERN.test(layerId) ||
-          BASEMAP_ROAD_LAYER_PATTERN.test(sourceLayer) ||
-          BASEMAP_ROAD_SOURCE_LAYER_PATTERN.test(sourceLayer);
-      })
-      .map((layer: any) => layer.id)
-      .filter((layerId: string) => !layerId.startsWith('corridor') && !layerId.startsWith('provelo') && !layerId.startsWith('perimeter') && !layerId.startsWith('segments') && !layerId.startsWith('carreau200') && !layerId.startsWith('zones-'));
-  };
+  const getBasemapRoadLayerIds = (map: any) => basemapRoadLayers(map.getStyle()?.layers || [])
+    .map((layer: any) => layer.id);
 
   const applyMutedBasemapRoadPaint = (map: any, currentBasemap: BasemapMode = basemapRef.current) => {
-    if (currentBasemap !== 'voyager' && currentBasemap !== 'openFreeMap3d') return;
+    if (currentBasemap !== 'voyager' && !isOpenFreeMap(currentBasemap)) return;
 
     const is3dBasemap = currentBasemap === 'openFreeMap3d';
     for (const layerId of getBasemapRoadLayerIds(map)) {
@@ -1027,16 +987,14 @@ export function Map({
       map.setPaintProperty(layerId, 'line-color', MUTED_BASEMAP_ROAD_COLOR);
       map.setPaintProperty(layerId, 'line-opacity', opacity);
     }
+    if (currentBasemap === 'openFreeMapBright') {
+      for (const layerId of getLabelLayerIds(map)) {
+        map.setPaintProperty(layerId, 'text-color', '#43524B');
+        map.setPaintProperty(layerId, 'text-halo-color', '#FFFFFF');
+        map.setPaintProperty(layerId, 'text-halo-width', 1.25);
+      }
+    }
   };
-
-  const getAtlasLayerIds = () => [
-    'zones-fill',
-    'zones-outline',
-    'segments-layer',
-    'segments-hit-area',
-    'carreau200-fill',
-    'carreau200-outline'
-  ];
 
   const setCorridorMaskOverviewVisibility = (
     map: any,
@@ -1073,7 +1031,6 @@ export function Map({
     for (const layerId of [
       'provelo-mask-overview-fill',
       'provelo-overview-hit-area',
-      'provelo-overview-fill',
       'provelo-overview-halo',
       'provelo-overview-outline'
     ]) {
@@ -1368,30 +1325,6 @@ export function Map({
       });
     }
 
-    if (!map.getLayer('provelo-overview-fill')) {
-      map.addLayer({
-        id: 'provelo-overview-fill',
-        type: 'fill',
-        source: 'provelo-overview-geojson',
-        paint: {
-          'fill-color': [
-            'match',
-            ['get', 'Qualification'],
-            PROVELO_QUALIFICATIONS.rustineDor.value,
-            PROVELO_QUALIFICATIONS.rustineDor.color,
-            PROVELO_QUALIFICATIONS.pneuCreuve.value,
-            PROVELO_QUALIFICATIONS.pneuCreuve.color,
-            '#101010'
-          ],
-          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.04, 12, 0.08, 14, 0.12],
-          'fill-antialias': true
-        },
-        layout: {
-          visibility: hasActiveSelection ? 'visible' : 'none'
-        }
-      });
-    }
-
     if (!map.getLayer('provelo-overview-halo')) {
       map.addLayer({
         id: 'provelo-overview-halo',
@@ -1456,84 +1389,17 @@ export function Map({
     setProveloOverviewVisibility(map, hasActiveSelection, currentMode);
   };
 
-  const moveCorridorMaskLayer = (map: any, currentMode: AtlasMode = mode) => {
-    if (currentMode !== 'bikeability') return;
-    const maskLayerId = map.getLayer('corridor-mask-overview-fill') ? 'corridor-mask-overview-fill' : null;
-    if (!maskLayerId) return;
-    map.moveLayer(maskLayerId);
-  };
-
-  const moveCorridorsOverviewLayers = (map: any, currentMode: AtlasMode = mode) => {
-    if (currentMode !== 'bikeability') return;
-    for (const layerId of ['corridors-overview-hit-area', 'corridors-overview-halo', 'corridors-overview-outline']) {
-      if (!map.getLayer(layerId)) continue;
-      map.moveLayer(layerId);
-    }
-  };
-
-  const moveProveloMaskLayer = (map: any, currentMode: AtlasMode = mode) => {
-    if (currentMode !== 'bikeability') return;
-    if (map.getLayer('provelo-mask-overview-fill')) {
-      map.moveLayer('provelo-mask-overview-fill');
-    }
-  };
-
-  const moveProveloOverviewLayers = (map: any, currentMode: AtlasMode = mode) => {
-    if (currentMode !== 'bikeability') return;
-    for (const layerId of ['provelo-overview-hit-area', 'provelo-overview-fill', 'provelo-overview-halo', 'provelo-overview-outline']) {
-      if (!map.getLayer(layerId)) continue;
-      map.moveLayer(layerId);
-    }
-  };
-
-  const moveAtlasLayers = (map: any) => {
-    for (const layerId of getAtlasLayerIds()) {
-      if (map.getLayer(layerId)) {
-        map.moveLayer(layerId);
-      }
-    }
-  };
-
-  const moveTransportLayersAboveAtlas = (map: any) => {
-    for (const layerId of getTransportLayerIds(map)) {
-      if (map.getLayer(layerId)) {
-        map.moveLayer(layerId);
-      }
-    }
-  };
-
-  const moveSegmentLayersAboveWater = (map: any) => {
-    for (const layerId of ['segments-layer', 'segments-hit-area']) {
-      if (map.getLayer(layerId)) {
-        map.moveLayer(layerId);
-      }
-    }
-  };
-
   const reorderMapLayers = (
     map: any,
     currentMode: AtlasMode = mode,
-    requestedScale: AtlasScale = scaleRef.current
+    _requestedScale: AtlasScale = scaleRef.current
   ) => {
-    moveAtlasLayers(map);
-    moveWaterLayersAboveAtlas(map);
-    moveSegmentLayersAboveWater(map);
-    if (requestedScale !== 'segment') {
-      moveTransportLayersAboveAtlas(map);
+    for (const layerId of atlasLayerOrder(map.getStyle()?.layers || [], currentMode, OPENFREEMAP_3D_LAYER_ID)) {
+      map.moveLayer(layerId);
     }
-    move3dBuildingsAboveGroundLayers(map);
-    moveLabelLayersToTop(map);
-    moveCorridorMaskLayer(map, currentMode);
-    moveCorridorsOverviewLayers(map, currentMode);
-    moveProveloMaskLayer(map, currentMode);
-    moveProveloOverviewLayers(map, currentMode);
-    for (const layerId of ['perimeter-casing', 'perimeter-outline']) {
-      if (map.getLayer(layerId)) {
-        map.moveLayer(layerId);
-      }
-    }
-    for (const layerId of PINNED_LAYER_IDS) {
-      if (map.getLayer(layerId)) map.moveLayer(layerId);
+    if (import.meta.env.DEV) {
+      // DOM diagnostics for browser QA, without exposing the MapLibre instance.
+      map.getCanvas().dataset.atlasLayerOrder = (map.getStyle()?.layers || []).map((layer: any) => layer.id).join(' ');
     }
   };
 
@@ -1615,6 +1481,8 @@ export function Map({
       const attr = activeAttribute();
       if (colorModeRef.current === 'quantile' && !getPrecomputedThresholdsForAttr(attr, map, nextDisplayScale)) {
         refreshActiveRampForMap(map);
+      } else {
+        publishLegendContext(map, attr);
       }
     }
 
@@ -1731,7 +1599,6 @@ export function Map({
       'provelo-overview-outline',
       'provelo-overview-halo',
       'provelo-overview-hit-area',
-      'provelo-overview-fill',
       'provelo-mask-overview-fill',
       'perimeter-outline',
       'perimeter-casing',
@@ -2202,7 +2069,7 @@ export function Map({
     fontFamily: 'Arial, sans-serif',
     fontSize: 11,
     fontWeight: 600,
-    width: 124,
+    width: 164,
     appearance: 'none',
     WebkitAppearance: 'none'
   };
@@ -2277,6 +2144,10 @@ export function Map({
     });
 
     mapRef.current = map;
+    map.addControl(new maplibregl.AttributionControl({
+      compact: false,
+      ...(isOpenFreeMap(basemap) ? { customAttribution: OPENFREEMAP_ATTRIBUTION } : {})
+    }), 'bottom-right');
     applyAnalysisConstraints(map);
 
     const scaleControl = new maplibregl.ScaleControl({
@@ -2527,6 +2398,7 @@ export function Map({
   // Keyboard shortcuts for labels, perspective, north reset and perimeter.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement | null)?.closest('[role="dialog"]')) return;
       if (event.key === 'Escape' && pinnedFeatureRef.current) {
         event.preventDefault();
         clearPinnedFeature();
@@ -2536,11 +2408,15 @@ export function Map({
       const isEditable =
         target instanceof HTMLElement &&
         (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-      if (isEditable || event.metaKey || event.ctrlKey || event.altKey || event.repeat) {
+      if (target?.closest('[role="dialog"]') || isEditable || event.metaKey || event.ctrlKey || event.altKey || event.repeat) {
         return;
       }
 
       const key = event.key.toLowerCase();
+      if (key === 'c' && modeRef.current === 'bikeability') {
+        event.preventDefault();
+        handleToggleCorridorMaskOverview();
+      }
       if (key === 't') {
         event.preventDefault();
         setShowLabels((previous) => !previous);
@@ -2661,10 +2537,27 @@ export function Map({
     }
   }
 
+  function publishLegendContext(map: any, attr: string, thresholdsOverride?: number[]) {
+    const binary = isBinaryView();
+    const linear = colorModeRef.current === 'linear';
+    const precomputed = getPrecomputedThresholdsForAttr(attr, map);
+    const cached = quantileMap[getQuantileMapKey(getQuantileLayerId(map), attr)] || quantileMap[attr];
+    const fromViewport = Boolean(cached?.length || (thresholdsOverride && thresholdsOverride !== VALUE_THRESHOLDS));
+    legendContextChangeRef.current?.({
+      mode: modeRef.current,
+      territory: territoryRef.current,
+      scale: getDisplayScale(map),
+      field: attr,
+      thresholds: binary ? [] : linear ? VALUE_THRESHOLDS : getQuantileThresholdsForAttr(attr, thresholdsOverride, map),
+      thresholdSource: binary || linear ? 'fixed' : precomputed ? 'territory' : fromViewport ? 'viewport' : 'fixed'
+    });
+  }
+
   function applyRamp(attr: string, thresholdsOverride?: number[]) {
     if (!mapRef.current) return;
     const map = mapRef.current;
     applyRampToMap(map, attr, thresholdsOverride);
+    publishLegendContext(map, attr, thresholdsOverride);
     if (onDebugParamsChange) {
       const thresholds =
         colorModeRef.current === 'linear'
@@ -2855,12 +2748,8 @@ export function Map({
     return 'Secteur';
   };
 
-  const getTerritoryLabel = (nextTerritory: AnalysisTerritory) => {
-    if (nextTerritory === 'cantonGeneve') return 'Canton de Genève';
-    return 'Grand Genève';
-  };
-
   const getBasemapLabel = (nextBasemap: BasemapMode) => {
+    if (nextBasemap === 'openFreeMapBright') return 'OpenFreeMap Bright';
     if (nextBasemap === 'openFreeMap3d') return '3D bâtiments';
     if (nextBasemap === 'swissLight') return 'Swisstopo';
     if (nextBasemap === 'swissImagery') return 'Satellite';
@@ -3253,7 +3142,7 @@ export function Map({
 
     const view = mapViewRef.current;
     const title = view?.kind === 'binary'
-      ? 'Seuil atteint'
+      ? (view.label || 'Socle infra')
       : `Indice de ${modeConfig.title}${view ? ` · ${view.label}` : ''}`;
     context.fillStyle = '#111111';
     context.font = '700 40px Arial, sans-serif';
@@ -3263,9 +3152,9 @@ export function Map({
     context.fillStyle = '#4A4A4A';
     const detailY = contentY + 82;
     const detailRows = view?.kind === 'binary' ? [
-      { text: `Indicateur : Seuil atteint (${currentIndexField()})`, maxLines: 1 },
+      { text: `Indicateur : Socle infra (${currentIndexField()})`, maxLines: 1 },
       { text: `Échelle d’analyse : ${analysisScaleLabel}`, maxLines: 1 },
-      { text: 'Lecture : seuil atteint ou non atteint selon le modèle.', maxLines: 1 },
+      { text: 'Lecture : socle infrastructurel et sécuritaire atteint ou non atteint.', maxLines: 1 },
       { text: 'Le résultat du modèle ne garantit pas les conditions réelles de déplacement.', maxLines: 2 },
       { text: `Fond de carte : ${getBasemapLabel(basemap)}`, maxLines: 1 }
     ] : [
@@ -3302,22 +3191,22 @@ export function Map({
     context.fillStyle = '#111111';
     context.font = '700 26px Arial, sans-serif';
     context.fillText('Sources et crédits', sideX, contentY + 132);
-    context.font = '400 22px Arial, sans-serif';
+    context.font = '400 20px Arial, sans-serif';
     context.fillStyle = '#333333';
     [
       'Bureau Action Située',
       '© Données par contributeurs OSM et SITG',
       hasActiveProveloQualifications() ? `Zones PROVELO : ${getActiveProveloQualificationLabels().join(', ')}` : null,
-      `Attribution fond : ${basemap === 'none' ? 'aucun fond de carte' : getBasemapLabel(basemap)}`
+      ...basemapExportCredits(basemap, getBasemapLabel(basemap))
     ].filter((line): line is string => Boolean(line)).forEach((line, index) => {
-      context.fillText(line, sideX, contentY + 166 + index * 29);
+      context.fillText(line, sideX, contentY + 166 + index * 25);
     });
 
     if (view?.kind === 'binary') {
       context.font = '400 21px Arial, sans-serif';
       const categories = [
-        { label: 'Non atteint', color: BINARY_VIEW_COLORS.unmet },
-        { label: 'Atteint', color: BINARY_VIEW_COLORS.met },
+        { label: 'Socle non atteint', color: BINARY_VIEW_COLORS.unmet },
+        { label: 'Socle atteint', color: BINARY_VIEW_COLORS.met },
         { label: 'Sans donnée', color: BINARY_VIEW_COLORS.noData }
       ];
       categories.forEach((category, index) => {
@@ -3345,7 +3234,7 @@ export function Map({
     pitch: exportCamera.pitch,
     maxPitch: 60,
     interactive: false,
-    preserveDrawingBuffer: true,
+    canvasContextAttributes: { preserveDrawingBuffer: true },
     pixelRatio: 1,
     transformRequest: (url) => ({ url: rewriteMapboxUrl(url) }),
     attributionControl: false
@@ -3734,34 +3623,49 @@ export function Map({
       const features = map.queryRenderedFeatures(point, { layers: [layerId] });
       const feature = features[0];
       const normalizedFeature = feature
-        ? normalizeFeatureToDomainObject(feature, displayScale === 'segment' ? 'segment' : 'carreau200')
+        ? normalizeFeatureToDomainObject(feature, displayScale)
         : null;
       return normalizedFeature ? { key: featureSelectionKey(feature, displayScale), feature: normalizedFeature } : null;
     };
 
+    let hoverFrame: number | null = null;
+    let pendingPoint: any = null;
+    let lastHoverKey: string | null | undefined;
     const onMove = (event: any) => {
-      if (event.lngLat) queueCursorUpdate(event.lngLat.lng, event.lngLat.lat);
-      const candidate = featureAtPoint(event.point);
-      if (!pinnedFeatureRef.current) {
-        hoverSegmentRef.current(candidate?.feature ?? null);
-      }
-      map.getCanvas().style.cursor = candidate?.feature.isMasked ? 'not-allowed' : candidate ? 'pointer' : '';
+      if (import.meta.env.DEV && event.lngLat) queueCursorUpdate(event.lngLat.lng, event.lngLat.lat);
+      pendingPoint = event.point;
+      if (hoverFrame !== null) return;
+      // Hit-test at most once per frame and avoid rebuilding the panel while
+      // the pointer stays on the same feature (or empty map).
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = null;
+        const candidate = featureAtPoint(pendingPoint);
+        const key = candidate?.key ?? null;
+        if (!pinnedFeatureRef.current && key !== lastHoverKey) {
+          lastHoverKey = key;
+          hoverSegmentRef.current(candidate?.feature ?? null);
+        }
+        map.getCanvas().style.cursor = candidate?.feature.isMasked ? 'not-allowed' : candidate ? 'pointer' : '';
+      });
     };
 
     const onClick = (event: any) => {
+      lastHoverKey = undefined;
       const candidate = featureAtPoint(event.point);
       if (!candidate || candidate.key === pinnedFeatureRef.current?.key) {
         clearPinnedFeature(map);
         return;
       }
       pinnedFeatureRef.current = candidate;
-      setFeaturePinned(true);
       featurePinnedChangeRef.current?.(true);
       hoverSegmentRef.current(candidate.feature);
       updatePinnedOverlay(map);
     };
 
     const onLeave = () => {
+      if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
+      hoverFrame = null;
+      lastHoverKey = undefined;
       if (!pinnedFeatureRef.current) hoverSegmentRef.current(null);
       map.getCanvas().style.cursor = '';
       cursorPositionRef.current = null;
@@ -3772,11 +3676,11 @@ export function Map({
       setCursorDebug(null);
     };
 
-    map.getCanvas().setAttribute('aria-describedby', 'atlas-map-selection-hint');
     map.on('mousemove', onMove);
     map.on('click', onClick);
     map.getCanvas().addEventListener('mouseleave', onLeave);
     return () => {
+      if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
       map.off('mousemove', onMove);
       map.off('click', onClick);
       map.getCanvas().removeEventListener('mouseleave', onLeave);
@@ -3842,9 +3746,8 @@ export function Map({
 
       <div ref={mapControlsRef} className="map-controls atlas-map-controls absolute z-10 pointer-events-auto">
         <div className="atlas-map-controls-groups">
-          <div className="atlas-map-control-group" role="group" aria-label="Navigation">
-            <span className="atlas-map-control-label">Navigation</span>
-            <div className="atlas-map-control-buttons">
+          <MapControlGroup label="Navigation" compact={compactControls}
+            expanded={expandedControlGroup === 'navigation'} onToggle={() => toggleControlGroup('navigation')}>
               <button onClick={handleZoomIn} style={buttonBaseStyle()} title="Zoom avant" aria-label="Zoom avant">
                 <ZoomIn className="w-4 h-4" />
               </button>
@@ -3874,11 +3777,9 @@ export function Map({
               >
                 <Compass className="w-4 h-4" style={{ transform: `rotate(${-bearing}deg)` }} />
               </button>
-            </div>
-          </div>
-          <div className="atlas-map-control-group" role="group" aria-label="Fond et couleurs">
-            <span className="atlas-map-control-label">Fond et couleurs</span>
-            <div className="atlas-map-control-buttons">
+          </MapControlGroup>
+          <MapControlGroup label="Fond et couleurs" compact={compactControls}
+            expanded={expandedControlGroup === 'appearance'} onToggle={() => toggleControlGroup('appearance')}>
               <select
                 value={basemap}
                 onChange={(event) => handleBasemapChange(event.target.value as BasemapMode)}
@@ -3887,6 +3788,7 @@ export function Map({
                 title="Fond de carte"
                 aria-label="Fond de carte"
               >
+                <option value="openFreeMapBright">OpenFreeMap Bright</option>
                 <option value="voyager">Voyager</option>
                 <option value="openFreeMap3d">3D bâtiments</option>
                 <option value="swissLight">Swisstopo</option>
@@ -3922,11 +3824,9 @@ export function Map({
                   ))}
                 </select>
               </div>}
-            </div>
-          </div>
-          <div className="atlas-map-control-group" role="group" aria-label="Couches">
-            <span className="atlas-map-control-label">Couches</span>
-            <div className="atlas-map-control-buttons">
+          </MapControlGroup>
+          <MapControlGroup label="Couches" compact={compactControls}
+            expanded={expandedControlGroup === 'layers'} onToggle={() => toggleControlGroup('layers')}>
               <button
                 onClick={() => setShowLabels((previous) => !previous)}
                 className="map-secondary-control"
@@ -4002,8 +3902,7 @@ export function Map({
                   </button>
             </div>
           )}
-            </div>
-          </div>
+          </MapControlGroup>
           <div className="atlas-map-export-control">
             <button
               onClick={() => handleExportA3Png()}
@@ -4023,28 +3922,14 @@ export function Map({
             </button>
           </div>
         </div>
-        <div className="atlas-map-control-footer">
-          <div id="atlas-map-selection-hint" className="atlas-map-selection-hint" role="status" aria-live="polite">
-            {featurePinned
-              ? 'Objet épinglé. Recliquez sur cet objet, dans le vide ou appuyez sur Échap pour libérer.'
-              : 'Cliquez sur un objet pour figer ses valeurs.'}
-          </div>
-          <div
-            ref={scaleHostRef}
-            style={{
-              minHeight: 40,
-              display: 'flex',
-              alignItems: 'center'
-            }}
-          />
-        </div>
+        <div ref={scaleHostRef} className="atlas-map-scale" />
       </div>
 
-      <div
+      {import.meta.env.DEV && <div
         className="map-debug absolute z-10 pointer-events-none"
         style={{
           right: 16,
-          bottom: 16,
+          bottom: 46,
           color: '#7A7A7A',
           fontFamily: 'Arial, sans-serif',
           fontSize: 10,
@@ -4053,7 +3938,7 @@ export function Map({
         }}
       >
         z {formatZoom(cameraDebug.zoom)} | cursor {cursorDebug ? `${formatCoordinate(cursorDebug.lng)}, ${formatCoordinate(cursorDebug.lat)}` : '-, -'} | cam {formatCoordinate(cameraDebug.center[0])}, {formatCoordinate(cameraDebug.center[1])} | b {formatAngle(cameraDebug.bearing)} | p {formatAngle(cameraDebug.pitch)}
-      </div>
+      </div>}
     </div>
   );
 }

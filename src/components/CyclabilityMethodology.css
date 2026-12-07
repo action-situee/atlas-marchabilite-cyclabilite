@@ -1,0 +1,28 @@
+.cyclability-methodology { margin-top: 18px; color: #263d32; font: 12px/1.55 Arial, sans-serif; }
+.cyclability-method-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; gap: 24px; }
+.cyclability-methodology h4 { margin: 0 0 12px; font: 600 14px/1.4 Arial, sans-serif; color: #173828; }
+.cyclability-methodology h5 { margin: 0 0 6px; font: 600 12px/1.4 Arial, sans-serif; color: #173828; }
+.cyclability-methodology p { margin: 0; }
+.cyclability-needs { min-width: 0; margin: 0; }
+.cyclability-needs img { display: block; width: 100%; height: auto; max-width: 420px; margin: 0 auto 12px; }
+.cyclability-needs figcaption { color: #4a5c51; font-size: 10px; line-height: 1.5; }
+.cyclability-needs a { color: #315c45; text-decoration: underline; text-underline-offset: 2px; }
+.cyclability-needs a:focus-visible { outline: 2px solid #173828; outline-offset: 2px; }
+.cyclability-needs .cyclability-needs-note { margin-top: 8px; font-size: 11px; }
+.cyclability-method-readings { min-width: 0; }
+.cyclability-method-readings section + section { margin-top: 16px; padding-top: 14px; border-top: 1px solid #dce6df; }
+.cyclability-foundation-steps { margin: 10px 0 0; }
+.cyclability-foundation-steps > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; margin-top: 8px; }
+.cyclability-foundation-steps dt { color: #173828; font-weight: 600; }
+.cyclability-foundation-steps dd { margin: 0; }
+.cyclability-foundation-key { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0; font-size: 11px; }
+.cyclability-foundation-key > span { display: inline-flex; align-items: center; gap: 5px; }
+.cyclability-foundation-key i { width: 10px; height: 10px; border-radius: 2px; }
+.cyclability-methodology .cyclability-method-limit { margin-top: 18px; padding-top: 12px; border-top: 1px solid #dce6df; color: #46574b; font-size: 11px; }
+@media (max-width: 700px) {
+  .cyclability-method-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .cyclability-needs img { max-width: 360px; }
+}
+@media (max-width: 420px) {
+  .cyclability-foundation-steps > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}

@@ -21,6 +21,8 @@ interface AppHeaderProps {
   availableCarreau200: boolean;
   availableZoneTrafic: boolean;
   scoreLabel: string;
+  scoreTitle: string;
+  scoreDescription: string;
   scoreField: string;
   hasActiveFeature: boolean;
   onInfo: () => void;
@@ -30,13 +32,12 @@ interface AppHeaderProps {
 export function AppHeader({
   mode, territory, scale, views, mapView, onModeChange, onTerritoryChange,
   onScaleChange, onViewChange, availableCarreau200, availableZoneTrafic,
-  scoreLabel, scoreField, hasActiveFeature, onInfo, onHeightChange
+  scoreLabel, scoreTitle, scoreDescription, scoreField, hasActiveFeature, onInfo, onHeightChange
 }: AppHeaderProps) {
   const headerRef = useRef<HTMLElement>(null);
   const [useLocalLogo, setUseLocalLogo] = useState(false);
   const theme = getModeTheme(mode);
   const binary = mapView?.kind === 'binary';
-  const scoreTitle = binary ? 'Seuil' : 'Score';
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -55,25 +56,46 @@ export function AppHeader({
       style={{ borderColor: theme.accentBorder }}
     >
       <div className="atlas-header-grid">
-        <div className="atlas-header-brand">
-          <a href="https://situee.ch" target="_blank" rel="noreferrer" aria-label="Située">
-            <img
-              src={useLocalLogo ? '/images/action-situee.png' : 'https://github.com/action-situee/assets/blob/main/images/Fichier%2037@3x.png?raw=true'}
-              onError={() => setUseLocalLogo(true)}
-              alt="Située"
-              width="537"
-              height="610"
-            />
-          </a>
-          <div className="atlas-header-brand-text">
-            <h1>Mobilité Active</h1>
-            <p title="Outil développé sur fonds propres pour accélérer la transition">Outil développé sur fonds propres pour accélérer la transition</p>
+        <div className="atlas-header-identity-row">
+          <div className="atlas-header-brand">
+            <a href="https://situee.ch" target="_blank" rel="noreferrer" aria-label="Située">
+              <img
+                src={useLocalLogo ? '/images/action-situee.png' : 'https://github.com/action-situee/assets/blob/main/images/Fichier%2037@3x.png?raw=true'}
+                onError={() => setUseLocalLogo(true)}
+                alt="Située"
+                width="537"
+                height="610"
+              />
+            </a>
+            <div className="atlas-header-brand-text">
+              <h1>Mobilité Active</h1>
+              <p title="Outil développé sur fonds propres pour accélérer la transition">Outil développé sur fonds propres pour accélérer la transition</p>
+            </div>
+          </div>
+          <div className="app-score-pill atlas-header-score" data-map-field={scoreField}
+            aria-label={scoreLabel === '—' ? `${scoreTitle} non disponible` : `${scoreTitle} ${scoreLabel}`}
+            title={`${scoreDescription}${hasActiveFeature ? '' : ' Disponible au survol de la carte.'}`}
+            style={{ backgroundColor: theme.accentLight, color: theme.accentDark }}>
+            <span className="atlas-header-score-label">{scoreTitle}</span>
+            <span className="atlas-header-score-value">{scoreLabel}</span>
           </div>
         </div>
 
-        <div className="atlas-header-field atlas-header-index">
-          <span className="atlas-header-label">Indice</span>
-          <ModeToggle mode={mode} onModeChange={onModeChange} />
+        <div className="atlas-header-settings-row" role="group" aria-label="Indice, territoire et échelle">
+          <div className="atlas-header-field atlas-header-index">
+            <span className="atlas-header-label">Indice</span>
+            <ModeToggle mode={mode} onModeChange={onModeChange} />
+          </div>
+          <div className="atlas-header-field atlas-header-territory">
+            <span className="atlas-header-label">Territoire</span>
+            <TerritoryToggle mode={mode} territory={territory} onTerritoryChange={onTerritoryChange} />
+          </div>
+          <div className="atlas-header-field atlas-header-scale">
+            <span className="atlas-header-label">Échelle</span>
+            <ScaleToggle mode={mode} scale={scale} onScaleChange={onScaleChange}
+              availableCarreau200={availableCarreau200} availableZoneTrafic={availableZoneTrafic}
+              networkOnly={binary} />
+          </div>
         </div>
 
         {mapView && (
@@ -90,26 +112,6 @@ export function AppHeader({
             <IndexViewToggle views={views} selectedId={mapView.id} onChange={onViewChange} />
           </div>
         )}
-
-        <div className="atlas-header-field atlas-header-territory">
-          <span className="atlas-header-label">Territoire</span>
-          <TerritoryToggle mode={mode} territory={territory} onTerritoryChange={onTerritoryChange} />
-        </div>
-
-        <div className="atlas-header-field atlas-header-scale">
-          <span className="atlas-header-label">Échelle</span>
-          <ScaleToggle mode={mode} scale={scale} onScaleChange={onScaleChange}
-            availableCarreau200={availableCarreau200} availableZoneTrafic={availableZoneTrafic}
-            networkOnly={binary} />
-        </div>
-
-        <div className="app-score-pill atlas-header-score" data-map-field={scoreField}
-          aria-label={scoreLabel === '—' ? `${scoreTitle} non disponible` : `${scoreTitle} ${scoreLabel}`}
-          title={hasActiveFeature ? undefined : `${scoreTitle} disponible au survol de la carte`}
-          style={{ backgroundColor: theme.accentLight, color: theme.accentDark }}>
-          <span className="atlas-header-score-label">{scoreTitle}</span>
-          <span className="atlas-header-score-value">{scoreLabel}</span>
-        </div>
 
         <button className="app-info-button atlas-header-info" onClick={onInfo} title="Informations" aria-label="Informations"
           style={{ color: theme.accentDark, borderColor: theme.accentBorder }}>

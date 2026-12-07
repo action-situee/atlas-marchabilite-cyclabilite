@@ -6,6 +6,30 @@ export type AnalysisTerritory = 'grandGeneve' | 'cantonGeneve';
 export type AtlasScorePolicy = 'as_delivered' | 'legacy_minmax';
 export type AtlasScoreValue = number | null;
 
+export interface AtlasFeatureIdentity {
+  title: string;
+  locality: string | null;
+  identifier: string | null;
+  support: AtlasScale;
+}
+
+export interface AtlasMapReading {
+  id: string;
+  label: string;
+  kind: 'score' | 'binary';
+  value: AtlasScoreValue;
+  applicable: boolean;
+}
+
+export interface AtlasMapLegendContext {
+  mode: AtlasMode;
+  territory: AnalysisTerritory;
+  scale: AtlasScale;
+  field: string;
+  thresholds: number[];
+  thresholdSource: 'territory' | 'viewport' | 'fixed';
+}
+
 export interface AtlasAttributeDefinition {
   name: string;
   technicalName: string;
@@ -83,6 +107,8 @@ export interface AtlasModeConfig {
 export interface AtlasMapView {
   id: string;
   label: string;
+  shortLabel?: string;
+  previewTitle?: string;
   field: string;
   kind: 'score' | 'binary';
   description: string;
@@ -96,7 +122,7 @@ const WALKABILITY_THEME: AtlasModeTheme = {
   accentDark: '#7A5A00',
   accentLight: '#F6E6A4',
   accentBorder: '#E6C65F',
-  accentContrast: '#FFFFFF',
+  accentContrast: '#2C2410',
   radarGrid: '#E9D58D'
 };
 

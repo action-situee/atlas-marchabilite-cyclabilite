@@ -1,23 +1,27 @@
 [
   {
     "id": "classic",
-    "label": "Classique",
+    "label": "Méthode équilibrée",
     "field": "bike_index",
     "kind": "score",
-    "description": "Attributs pondérés, puis moyenne des classes."
+    "description": "Les attributs sont pondérés au sein de chaque classe. L’indice global est ensuite la moyenne des classes : attractivité, confort, équipement, infrastructure et sécurité ont le même poids.",
+    "shortLabel": "Équilibrée"
   },
   {
     "id": "hierarchised",
-    "label": "Hiérarchisé",
+    "label": "Méthode \"Socle\"",
     "field": "bike_index_hierarchised",
     "kind": "score",
-    "description": "Priorité aux conditions minimales du modèle, puis aux autres attributs."
+    "description": "Le socle infrastructurel et sécuritaire est évalué en premier. Si ce socle est atteint, l’attractivité, le confort et les équipements entrent dans le calcul de l’indice.",
+    "shortLabel": "Méthode Socle"
   },
   {
     "id": "threshold",
-    "label": "Seuil atteint",
+    "label": "Socle infra",
     "field": "seuil_atteint",
     "kind": "binary",
-    "description": "Indique si les conditions minimales du modèle sont atteintes. Ne constitue pas une garantie de sécurité."
+    "description": "Affiche si le socle infrastructurel et sécuritaire minimal est atteint sur chaque tronçon : en vert lorsqu’il est atteint, en rouge lorsqu’il ne l’est pas. Ne constitue pas une garantie de sécurité.",
+    "shortLabel": "Socle infra",
+    "previewTitle": "Socle infrastructure et sécurité atteint"
   }
 ]
