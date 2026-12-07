@@ -1,6 +1,6 @@
 # Vérification avant déploiement, 7 décembre 2026
 
-Travail local sur `marced`. Aucun push ni déploiement exécuté dans cette passe. Les changements UI et données déjà présents ont été conservés.
+Ce rapport rassemble les vérifications locales et le contrôle de livraison du 7 décembre 2026. Les changements UI et données déjà présents ont été conservés. Le contrôle final de livraison ci-dessous actualise les blocages constatés pendant la préparation.
 
 ## Code mort
 
@@ -32,7 +32,7 @@ Audit npm avant : 10 paquets signalés, dont un critique. Après correction : z�
 
 `npm run check` : TypeScript, quatre catalogues, 63 tests et build réussis au contrôle final du 7 décembre. Les tests couvrent notamment les variables de publication, les lectures et les couches du fond de carte. `npm audit` : zéro alerte. `git diff --check` doit passer avant commit.
 
-## Publication : blocage confirmé
+## Publication : blocage initial constaté
 
 Les anciennes URL R2 à la racine du bucket servent encore les fichiers suivants ; leurs tailles ont été revérifiées avant publication :
 
@@ -48,7 +48,7 @@ Le workflow vérifie `main`, `marced` et les PR vers `main`. La publication rest
 
 À faire avant publication : téléverser les trois nouvelles PMTiles, vérifier leurs empreintes, adapter leurs URL si elles sont versionnées, exécuter `npm run release:check`, puis vérifier dans Cloudflare le projet, la branche, la commande `npm run build:release` et les variables. Ne conserver qu'un chemin de publication actif entre l'intégration Git Cloudflare et le workflow manuel pour éviter des publications concurrentes.
 
-Le compte Cloudflare, les secrets GitHub et la version publique n'ont pas été contrôlés dans cette passe. Les six géométries de secteurs déjà signalées restent conservées conformément à la décision utilisateur.
+La première passe n'avait pas contrôlé le compte Cloudflare ni la version publique ; le compte et la configuration ont été vérifiés pendant la préparation de publication décrite ci-dessous. Les secrets GitHub n'ont pas été lus. Les six géométries de secteurs déjà signalées restent conservées conformément à la décision utilisateur.
 
 
 ## Préparation de publication
@@ -56,3 +56,12 @@ Le compte Cloudflare, les secrets GitHub et la version publique n'ont pas été 
 Les trois PMTiles locales ont été relues intégralement : leurs tailles et SHA-256 correspondent à `config/tile-release.json`. Audit npm : zéro vulnérabilité connue. Build de production sans `.env.local` : réussi.
 
 La publication prépare maintenant des URL distinctes sous `releases/20261202-bike-gg-weights/`, pour conserver les anciens objets R2 et la version publique précédente. La procédure et les trois fichiers à téléverser sont détaillés dans `docs/DEPLOYMENT.md`. La connexion Wrangler existante est expirée ; l'état du projet Pages doit être vérifié dans le compte avant de pousser la production.
+
+
+## Contrôle final de livraison R2
+
+Le bucket `bikeability` (UE) et son domaine public ont été vérifiés dans Cloudflare. Les trois PMTiles sont désormais présentes sous `releases/20261202-bike-gg-weights/` ; les objets précédents restent à la racine. Les trois tailles correspondent au manifeste et leurs ETag correspondent aux MD5 des fichiers locaux. Les SHA-256 locaux correspondent aussi au manifeste. `npm run release:check` réussit après téléversement. Les requêtes avec Origin `https://active.situee.ch` reçoivent HTTP 206 et les en-têtes CORS attendus, avec exposition d’ETag, Accept-Ranges, Content-Range et Content-Length.
+
+Les dix autres sources PMTiles configurées répondent également HTTP 206. Le projet Pages est relié à GitHub, sur la branche de production `main`, avec déploiement automatique activé. Sa commande de build a été modifiée de `npm run build` vers `npm run build:release` ; le répertoire publié reste `build`. Aucune surcharge de variable de production n’est configurée dans le tableau de bord. Le chemin actif de publication est donc l’intégration Git Pages ; aucun déploiement manuel concurrent n’a été lancé.
+
+Le passage de `main` et la vérification du site public suivent ce contrôle de livraison. Ce rapport de préparation ne suffit pas, à lui seul, à attester le commit publiquement servi.

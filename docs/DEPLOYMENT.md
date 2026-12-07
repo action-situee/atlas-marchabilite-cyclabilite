@@ -12,7 +12,7 @@
 | Catalogues | Quatre CSV dans `catalogs/`, importés au build |
 | Tuiles de production | URL R2 configurées par variables `VITE_*` |
 
-Ces informations décrivent la configuration locale. La branche de production et le commit effectivement publié doivent être vérifiés dans le projet Cloudflare ; ils ne sont pas déduits d'un push Git.
+Configuration du compte vérifiée le 7 décembre 2026 : le projet Pages `atlas-marchabilite-cyclabilite` est relié à ce dépôt GitHub, sa branche de production est `main` et les déploiements automatiques sont activés. La commande a été mise à jour vers `npm run build:release` ; la sortie reste `build/`. Le commit effectivement publié doit être vérifié après chaque publication.
 
 ## Préparer une version
 
@@ -65,7 +65,7 @@ Dans le bucket vélo dont le domaine public est `pub-23cee30d1f03450dbc03f60446a
 | `bike_agglo_carreau200.pmtiles` | 93914283 | 93,91 |
 | `bike_agglo_infracommunal.pmtiles` | 4002413 | 4,00 |
 
-Les trois URL vélo/GG de `wrangler.toml` pointent vers ce préfixe. Conserver les anciens objets à la racine du bucket pour que la version publique précédente et le retour arrière restent utilisables. Le nom du bucket dans le compte reste à vérifier ; le domaine public ci-dessus permet de l'identifier dans ses paramètres.
+Les trois URL vélo/GG de `wrangler.toml` pointent vers ce préfixe. Conserver les anciens objets à la racine du bucket pour que la version publique précédente et le retour arrière restent utilisables. Le bucket vérifié dans le compte est `bikeability`, juridiction UE ; son domaine public correspond à celui configuré dans le dépôt.
 
 Ne pas téléverser les `step3*`, CSV, classeurs attributaires, MBTiles ou Parquet dans R2 : les trois PMTiles contiennent les données cartographiques préparées. Les catalogues, seuils, contours et images sont livrés avec le build Pages. Les jeux marche et CantonGE sont inchangés.
 
@@ -74,7 +74,7 @@ Une éventuelle surcharge Cloudflare des variables `VITE_PM_TILES_BIKE_SEGMENT`,
 
 ## Chemins de déploiement présents
 
-Cloudflare Pages peut utiliser une intégration Git configurée dans le compte. Son état, sa branche et ses variables restent à confirmer dans Cloudflare avant publication.
+Le chemin actif vérifié dans le compte est l’intégration Git Cloudflare Pages, sur `main`, avec les déploiements automatiques activés. Le 7 décembre 2026, aucune surcharge de variable n’est définie dans les paramètres de production ; le build de publication utilise donc les valeurs suivies dans `wrangler.toml`.
 
 Le workflow `.github/workflows/cloudflare-pages.yml` exécute TypeScript, catalogues, tests, audit npm et build de publication sur `main`, `marced` et les PR vers `main`. Il conserve le build en artefact. La publication est uniquement manuelle (`workflow_dispatch`, option `deploy`), depuis `main`, via Wrangler et l'environnement GitHub `production`. Elle requiert `CF_API_TOKEN`, `CF_ACCOUNT_ID` et `CF_PROJECT_NAME`.
 
