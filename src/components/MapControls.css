@@ -1,7 +1,7 @@
 .app-shell .map-controls.atlas-map-controls {
   left: 16px;
   right: auto;
-  bottom: 44px;
+  bottom: 20px;
   width: max-content;
   max-width: calc(100% - var(--panel-width, 300px) - 48px);
   font-family: Arial, sans-serif;
@@ -80,8 +80,8 @@
 .app-shell .atlas-map-scale {
   display: flex;
   align-items: center;
-  min-height: 40px;
-  margin-top: 6px;
+  margin-bottom: 6px;
+  pointer-events: none;
 }
 
 /* Keep source credits readable below the analysis panel and beside the scale. */
@@ -126,7 +126,7 @@
   .app-shell .map-controls.atlas-map-controls {
     left: 10px;
     right: auto;
-    bottom: 18px;
+    bottom: 42px;
     width: max-content;
     max-width: calc(100% - 20px);
   }

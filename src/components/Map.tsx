@@ -2156,16 +2156,10 @@ export function Map({
     });
     map.addControl(scaleControl, 'bottom-left');
     requestAnimationFrame(() => {
-      const scaleElement = mapContainerRef.current?.querySelector('.mapboxgl-ctrl-scale') as HTMLElement | null;
-      const scaleWrapper = scaleElement?.parentElement as HTMLElement | null;
-      if (scaleWrapper && scaleHostRef.current) {
-        scaleWrapper.style.margin = '0';
-        scaleWrapper.style.display = 'flex';
-        scaleWrapper.style.alignItems = 'center';
-        scaleWrapper.style.pointerEvents = 'none';
-        scaleHostRef.current.appendChild(scaleWrapper);
-      }
-      if (scaleElement) {
+      const scaleElement = mapContainerRef.current?.querySelector('.maplibregl-ctrl-scale') as HTMLElement | null;
+      if (scaleElement && scaleHostRef.current) {
+        scaleHostRef.current.appendChild(scaleElement);
+        scaleElement.style.margin = '0';
         scaleElement.style.background = 'rgba(255, 255, 255, 0.94)';
         scaleElement.style.border = '1px solid #D8D2CA';
         scaleElement.style.borderTop = 'none';
@@ -3745,6 +3739,7 @@ export function Map({
       <div ref={mapContainerRef} className="absolute inset-0 w-full h-full" style={{ minHeight: '100vh' }} />
 
       <div ref={mapControlsRef} className="map-controls atlas-map-controls absolute z-10 pointer-events-auto">
+        <div ref={scaleHostRef} className="atlas-map-scale" />
         <div className="atlas-map-controls-groups">
           <MapControlGroup label="Navigation" compact={compactControls}
             expanded={expandedControlGroup === 'navigation'} onToggle={() => toggleControlGroup('navigation')}>
@@ -3908,8 +3903,6 @@ export function Map({
               onClick={() => handleExportA3Png()}
               style={{
                 ...buttonBaseStyle(isExporting),
-                width: 92,
-                gap: 6,
                 opacity: isExporting ? 0.72 : 1,
                 cursor: isExporting ? 'wait' : 'pointer'
               }}
@@ -3918,11 +3911,9 @@ export function Map({
               aria-label="Exporter la carte en PNG A3"
             >
               <Download className="w-4 h-4" />
-              <span>Exporter</span>
             </button>
           </div>
         </div>
-        <div ref={scaleHostRef} className="atlas-map-scale" />
       </div>
 
       {import.meta.env.DEV && <div
