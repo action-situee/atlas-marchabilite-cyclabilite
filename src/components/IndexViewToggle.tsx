@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import type { AtlasMapView } from '../config/modes';
 import './IndexViewToggle.css';
 
@@ -15,6 +16,7 @@ export function IndexViewToggle({ views, selectedId, onChange }: IndexViewToggle
   const tooltipId = useId();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const previewRef = useRef<HTMLDivElement>(null);
+  const restoringFocus = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const preview = views.find((view) => view.id === previewId);
   const cancelClose = () => {
@@ -26,10 +28,23 @@ export function IndexViewToggle({ views, selectedId, onChange }: IndexViewToggle
     if (id !== previewId) setPosition(null);
     setPreviewId(id);
   };
+  const dismissPreview = (restoreFocus = false) => {
+    cancelClose();
+    const trigger = previewId ? buttons.current.get(previewId) : null;
+    const focusInside = previewRef.current?.contains(document.activeElement);
+    setPreviewId(null);
+    if (restoreFocus && focusInside && trigger) {
+      // Returning keyboard focus must not immediately reopen the explanation.
+      restoringFocus.current = true;
+      trigger.focus({ preventScroll: true });
+      restoringFocus.current = false;
+    }
+  };
   const scheduleClose = () => {
     cancelClose();
     closeTimer.current = setTimeout(() => {
-      if (![...buttons.current.values()].some((button) => button === document.activeElement)) setPreviewId(null);
+      if (!previewRef.current?.contains(document.activeElement)
+        && ![...buttons.current.values()].some((button) => button === document.activeElement)) setPreviewId(null);
     }, 120);
   };
 
@@ -46,11 +61,11 @@ export function IndexViewToggle({ views, selectedId, onChange }: IndexViewToggle
 
   useEffect(() => {
     if (!previewId) return;
-    const dismiss = () => { cancelClose(); setPreviewId(null); };
+    const dismiss = () => dismissPreview();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
-      dismiss();
+      dismissPreview(true);
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -79,10 +94,12 @@ export function IndexViewToggle({ views, selectedId, onChange }: IndexViewToggle
           type="button"
           aria-label={view.shortLabel && view.shortLabel !== view.label ? `${view.label} (${view.shortLabel})` : view.label}
           aria-pressed={view.id === selectedId}
-          aria-describedby={view.id === previewId ? tooltipId : undefined}
+          aria-haspopup="dialog"
+          aria-expanded={view.id === previewId}
+          aria-controls={view.id === previewId ? tooltipId : undefined}
           onPointerEnter={(event) => { if (event.pointerType !== 'touch') showPreview(view.id); }}
           onPointerLeave={scheduleClose}
-          onFocus={() => showPreview(view.id)}
+          onFocus={() => { if (!restoringFocus.current) showPreview(view.id); }}
           onBlur={scheduleClose}
           onClick={() => { onChange(view); showPreview(view.id); }}
         >
@@ -91,11 +108,16 @@ export function IndexViewToggle({ views, selectedId, onChange }: IndexViewToggle
         </button>
       ))}
       {preview && createPortal(
-        <div id={tooltipId} ref={previewRef} className="atlas-method-preview" role="tooltip"
+        <div id={tooltipId} ref={previewRef} className="atlas-method-preview" role="dialog" aria-modal="false"
+          aria-labelledby={`${tooltipId}-title`} aria-describedby={`${tooltipId}-description`}
           style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
-          onPointerEnter={cancelClose} onPointerLeave={scheduleClose}>
-          <p className="atlas-method-preview-title">{preview.previewTitle || preview.label}</p>
-          <p>{preview.description}</p>
+          onPointerEnter={cancelClose} onPointerLeave={scheduleClose} onFocus={cancelClose} onBlur={scheduleClose}>
+          <div className="atlas-method-preview-heading">
+            <p id={`${tooltipId}-title`} className="atlas-method-preview-title">{preview.previewTitle || preview.label}</p>
+            <button type="button" className="atlas-method-preview-close" aria-label="Fermer l’explication"
+              onClick={() => dismissPreview(true)}><X size={14} aria-hidden="true" /></button>
+          </div>
+          <p id={`${tooltipId}-description`}>{preview.description}</p>
         </div>, document.body
       )}
     </div>

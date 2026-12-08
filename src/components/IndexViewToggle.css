@@ -14,7 +14,27 @@
   font: 12px/1.5 Arial, sans-serif;
 }
 .atlas-method-preview p { margin: 0; }
-.atlas-method-preview .atlas-method-preview-title { margin-bottom: 6px; font-weight: 600; }
+.atlas-method-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.atlas-method-preview .atlas-method-preview-title { font-weight: 600; }
+.atlas-method-preview-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.atlas-method-preview-close:hover { background: #edf3ee; }
+.atlas-method-preview-close:focus-visible { outline: 2px solid #2f6d51; outline-offset: 2px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .atlas-method-preview-close { width: 44px; height: 44px; }
+}
 @media (min-width: 901px) and (max-width: 1440px), (max-width: 540px) {
   .atlas-method-label-full { display: none; }
   .atlas-method-label-short { display: inline; }
