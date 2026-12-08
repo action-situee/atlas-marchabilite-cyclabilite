@@ -50,3 +50,9 @@ export function buildLegendIntervals(thresholds, palette) {
     return { color, min, max, upperInclusive, empty: min === max && !upperInclusive };
   });
 }
+
+// Share colour boundaries without changing the field whose scores are mapped.
+export function quantileReferenceField(field, colorMode) {
+  return colorMode === 'quantile-socle' && field === 'bike_index'
+    ? 'bike_index_hierarchised' : field;
+}

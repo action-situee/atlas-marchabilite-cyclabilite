@@ -5,7 +5,7 @@ const InfoDialog = lazy(() => import('./components/InfoDialog').then((module) =>
 import { AppHeader } from './components/AppHeader';
 import type { DistributionData } from './components/DistributionChart';
 import { applySeoForMode } from './seo';
-import type { AtlasColorScale } from './colors';
+import type { AtlasColorMode, AtlasColorScale } from './colors';
 import { formatAtlasScore } from './utils/scores.mjs';
 import { resolveGlobalScoreView } from './utils/mapViews.mjs';
 import {
@@ -92,7 +92,7 @@ export default function App() {
   const [expandedClasses, setExpandedClasses] = useState<Set<string>>(new Set());
   const [showDistribution, setShowDistribution] = useState(false);
   const [distributionData, setDistributionData] = useState<DistributionData | null>(null);
-  const [colorMode, setColorMode] = useState<'linear' | 'quantile'>('quantile');
+  const [requestedColorMode, setColorMode] = useState<AtlasColorMode>('quantile');
   const [colorScale, setColorScale] = useState<AtlasColorScale>(() => DEFAULT_COLOR_SCALE_BY_MODE[getModeFromLocation(window.location)]);
   const [hasHoveredFeature, setHasHoveredFeature] = useState(false);
   const [hoveredIndexScore, setHoveredIndexScore] = useState<AtlasScoreValue>(null);
@@ -109,6 +109,10 @@ export default function App() {
     || modeConfig.mapViews[0]
     || null;
   const isBinaryView = mapView?.kind === 'binary';
+  const socleQuantilesAvailable = mode === 'bikeability' && territory === 'grandGeneve'
+    && mapView?.field === 'bike_index' && !selectedClass && !selectedAttribute;
+  const colorMode = requestedColorMode === 'quantile-socle' && !socleQuantilesAvailable
+    ? 'quantile' : requestedColorMode;
   const theme = modeConfig.theme;
   const env = import.meta.env as Record<string, string | undefined>;
   const hasSource = ({

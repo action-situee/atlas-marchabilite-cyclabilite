@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeAtlasFeature, readFeatureComparisons, buildLegendIntervals } from './analysis.mjs';
+import { readFileSync } from 'node:fs';
+import { describeAtlasFeature, readFeatureComparisons, buildLegendIntervals, quantileReferenceField } from './analysis.mjs';
 
 test('feature identity uses supplied names and ids, preserving zero and leading zeros without inventing a locality', () => {
   assert.deepEqual(describeAtlasFeature({ segment_id: '000000' }, 'segment', 9), {
@@ -39,4 +40,28 @@ test('legend keeps exact class boundaries including repeated thresholds and the 
   for (const thresholds of [[0.9,0.2], [NaN,1], [-0.1,1], [0.2,1.1], [0.2]]) {
     assert.deepEqual(buildLegendIntervals(thresholds, ['a','b','c']), []);
   }
+});
+
+
+test('balanced cyclability can share Socle boundaries at every scale while retaining balanced scores', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../public/data/attribute_thresholds.json', import.meta.url), 'utf8'));
+  const views = [
+    { id: 'classic', label: 'Équilibrée', field: 'bike_index', kind: 'score' },
+    { id: 'hierarchised', label: 'Socle', field: 'bike_index_hierarchised', kind: 'score' }
+  ];
+  const properties = { bike_index: 0.55, bike_index_hierarchised: 0.85 };
+  const palette = Array.from({ length: 11 }, (_, index) => String(index));
+  for (const scale of ['segment', 'carreau200', 'zoneTrafic']) {
+    const thresholds = manifest.modes.bikeability.grandGeneve[scale].thresholds;
+    const shared = thresholds[quantileReferenceField(views[0].field, 'quantile-socle')];
+    const socle = thresholds[quantileReferenceField(views[1].field, 'quantile')];
+    assert.equal(shared.length, 10);
+    assert.deepEqual(buildLegendIntervals(shared, palette), buildLegendIntervals(socle, palette));
+    assert.notDeepEqual(shared, thresholds[quantileReferenceField(views[0].field, 'quantile')]);
+    assert.equal(readFeatureComparisons(properties, views, scale)[0].value, 0.55);
+  }
+  for (const field of ['pente', 'indice_confort', 'seuil_atteint', 'walk_index']) {
+    assert.equal(quantileReferenceField(field, 'quantile-socle'), field);
+  }
+  assert.equal(quantileReferenceField('bike_index', 'linear'), 'bike_index');
 });

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { BarChart3, Check, ChevronDown, ChevronRight, Pin, PinOff, X } from 'lucide-react';
-import type { AtlasColorScale } from '../colors';
+import type { AtlasColorMode, AtlasColorScale } from '../colors';
 const SpiderChart = lazy(() => import('./SpiderChart').then((module) => ({ default: module.SpiderChart })));
 import { formatAtlasScore } from '../utils/scores.mjs';
 import { resolveGlobalScoreView } from '../utils/mapViews.mjs';
@@ -41,7 +41,7 @@ interface AttributePanelProps {
   onToggleDistribution: () => void;
   scale: AtlasScale;
   distributionData: DistributionData | null;
-  colorMode: 'linear' | 'quantile';
+  colorMode: AtlasColorMode;
   colorScale: AtlasColorScale;
   mode: AtlasMode;
   territory: AnalysisTerritory;
@@ -49,7 +49,7 @@ interface AttributePanelProps {
   isFeaturePinned?: boolean;
   onUnpinFeature?: () => void;
   hoverNote?: string | null;
-  onColorModeChange?: (mode: 'linear' | 'quantile') => void;
+  onColorModeChange?: (mode: AtlasColorMode) => void;
 }
 
 export function AttributePanel({
@@ -342,6 +342,7 @@ export function AttributePanel({
 
             <MapLegend label={mapLegendLabel} field={legendField} binary={isBinaryView}
               requestedScale={scale} context={legendContext} colorMode={colorMode} colorScale={colorScale}
+              socleQuantilesAvailable={mode === 'bikeability' && territory === 'grandGeneve' && legendField === 'bike_index'}
               expanded={showDistribution} detailsId={distributionId} onToggle={onToggleDistribution}
               onColorModeChange={onColorModeChange} />
 

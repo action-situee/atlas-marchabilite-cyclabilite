@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { getColorScale, type AtlasColorScale } from '../colors';
+import { getColorScale, type AtlasColorMode, type AtlasColorScale } from '../colors';
 import { BINARY_VIEW_COLORS } from '../utils/mapViews.mjs';
 import { buildLegendIntervals } from '../utils/analysis.mjs';
 import type { AtlasMapLegendContext, AtlasScale } from '../config/modes';
@@ -16,16 +16,17 @@ interface MapLegendProps {
   binary: boolean;
   requestedScale: AtlasScale;
   context: AtlasMapLegendContext | null;
-  colorMode: 'linear' | 'quantile';
+  colorMode: AtlasColorMode;
   colorScale: AtlasColorScale;
+  socleQuantilesAvailable: boolean;
   expanded: boolean;
   detailsId: string;
   onToggle: () => void;
-  onColorModeChange?: (mode: 'linear' | 'quantile') => void;
+  onColorModeChange?: (mode: AtlasColorMode) => void;
 }
 
 export function MapLegend({ label, field, binary, requestedScale, context, colorMode, colorScale,
-  expanded, detailsId, onToggle, onColorModeChange }: MapLegendProps) {
+  socleQuantilesAvailable, expanded, detailsId, onToggle, onColorModeChange }: MapLegendProps) {
   const palette = getColorScale(colorScale).palette;
   const current = context?.field === field ? context : null;
   const intervals = current ? buildLegendIntervals(current.thresholds, palette) : [];
@@ -36,7 +37,7 @@ export function MapLegend({ label, field, binary, requestedScale, context, color
   })) : [];
   return (
     <section className="analysis-map-legend" aria-label="Légende cartographique">
-      <h2 className="analysis-map-caption" data-map-field={field}>Carte : {label}</h2>
+      <h2 className="analysis-map-caption" data-map-field={field} data-threshold-field={current?.thresholdField}>Carte : {label}</h2>
       <p className="analysis-support" aria-live="polite">
         {displayScale ? SUPPORT_LABELS[displayScale] : 'Chargement du support…'}
         {requestedScale === 'segment' && displayScale === 'carreau200' &&
@@ -66,12 +67,16 @@ export function MapLegend({ label, field, binary, requestedScale, context, color
             <div className="analysis-color-modes" role="group" aria-label="Classement des couleurs">
               <button type="button" aria-pressed={colorMode === 'linear'} onClick={() => onColorModeChange?.('linear')}>Linéaire</button>
               <button type="button" aria-pressed={colorMode === 'quantile'} onClick={() => onColorModeChange?.('quantile')}>Quantile</button>
+              {socleQuantilesAvailable && <button type="button" aria-pressed={colorMode === 'quantile-socle'}
+                title="Conserver les scores équilibrés et utiliser les mêmes seuils de couleur que la Méthode Socle, pour ce territoire et cette échelle."
+                onClick={() => onColorModeChange?.('quantile-socle')}>Quantile socle</button>}
             </div>
             <button type="button" className="analysis-legend-details-toggle" onClick={onToggle}
               aria-expanded={expanded} aria-controls={detailsId} aria-label="Bornes des couleurs et distribution">
               Détails <ChevronDown size={13} className={expanded ? 'is-open' : ''} aria-hidden="true" />
             </button>
           </div>
+          {colorMode === 'quantile-socle' && <p className="analysis-legend-note">Scores équilibrés, seuils de couleur de la Méthode Socle.</p>}
         </>
       )}
     </section>
@@ -82,7 +87,7 @@ interface LegendDetailsProps {
   id: string;
   context: AtlasMapLegendContext | null;
   field: string;
-  colorMode: 'linear' | 'quantile';
+  colorMode: AtlasColorMode;
   colorScale: AtlasColorScale;
   data: DistributionData | null;
 }
@@ -94,8 +99,10 @@ export function LegendDetails({ id, context, field, colorMode, colorScale, data 
   return (
     <section id={id} className="analysis-legend-details" aria-label="Bornes des couleurs et distribution">
       <h2 className="analysis-section-title">Bornes des couleurs</h2>
-      <p className="analysis-legend-note">{palette.label} · {colorMode === 'quantile' ? 'Quantiles' : 'Linéaire'}<br />
-        {current?.thresholdSource === 'territory' ? 'Seuils calculés sur le jeu territorial de cette échelle.'
+      <p className="analysis-legend-note">{palette.label} · {colorMode === 'quantile-socle' ? 'Quantile socle' : colorMode === 'quantile' ? 'Quantiles' : 'Linéaire'}<br />
+        {current?.thresholdSource === 'territory' ? colorMode === 'quantile-socle'
+          ? 'Seuils de la Méthode Socle sur le même territoire et la même échelle ; scores de la méthode équilibrée.'
+          : 'Seuils calculés sur le jeu territorial de cette échelle.'
           : current?.thresholdSource === 'viewport' ? 'Seuils calculés sur les objets chargés ; ils peuvent varier avec le cadrage.'
           : current ? 'Seuils fixes de 0 à 1.' : 'Chargement des bornes…'}
       </p>

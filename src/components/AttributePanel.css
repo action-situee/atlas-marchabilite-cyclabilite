@@ -253,7 +253,7 @@
 .analysis-panel .analysis-legend-ticks > span:first-child { transform: none; }
 .analysis-panel .analysis-legend-ticks > span:last-child { transform: translateX(-100%); }
 .analysis-panel .analysis-legend-ticks > span:only-child { transform: none; }
-.analysis-panel .analysis-legend-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.analysis-panel .analysis-legend-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .analysis-panel .analysis-map-legend .analysis-color-modes { margin: 0; }
 .analysis-panel .analysis-map-legend .analysis-color-modes button { padding: 4px 8px; min-height: 30px; }
 .analysis-panel .analysis-legend-details-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 4px; min-height: 32px; border: 0; border-radius: 4px; color: var(--analysis-accent-dark); background: transparent; }

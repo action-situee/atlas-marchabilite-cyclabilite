@@ -1,3 +1,4 @@
+export type AtlasColorMode = 'linear' | 'quantile' | 'quantile-socle';
 export type AtlasColorScale = 'redGreen' | 'blueGold' | 'viridis';
 
 export interface ColorScaleDefinition {

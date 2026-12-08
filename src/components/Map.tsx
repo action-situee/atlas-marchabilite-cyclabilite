@@ -4,6 +4,7 @@ import {
   getColorScale,
   getPaletteColor,
   VALUE_THRESHOLDS,
+  type AtlasColorMode,
   type AtlasColorScale
 } from '../colors';
 import { Box, CircleSlash, Compass, Download, Maximize2, Palette, Star, ZoomIn, ZoomOut } from 'lucide-react';
@@ -18,7 +19,7 @@ import { deliveredColorInput, readPanelScore } from '../utils/scores.mjs';
 import { BINARY_VIEW_COLORS, binaryColorExpression, readMapViewValue } from '../utils/mapViews.mjs';
 import { featureSelectionKey } from '../utils/mapSelection.mjs';
 import { OPENFREEMAP_BRIGHT_STYLE, OPENFREEMAP_ATTRIBUTION, isOpenFreeMap, basemapExportCredits, basemapRoadLayers, basemapRoadReferenceLayers, atlasLayerOrder } from '../utils/basemaps.mjs';
-import { describeAtlasFeature, readFeatureComparisons } from '../utils/analysis.mjs';
+import { describeAtlasFeature, readFeatureComparisons, quantileReferenceField } from '../utils/analysis.mjs';
 import {
   MODE_CONFIGS,
   getModeConfig,
@@ -211,7 +212,7 @@ interface MapProps {
   territory: AnalysisTerritory;
   mapView?: AtlasMapView | null;
   scale: AtlasScale;
-  colorMode: 'linear' | 'quantile';
+  colorMode: AtlasColorMode;
   colorScale: AtlasColorScale;
   onColorScaleChange: (colorScale: AtlasColorScale) => void;
   showDistribution: boolean;
@@ -259,7 +260,7 @@ export function Map({
   const binaryViewActive = effectiveMapView?.kind === 'binary';
   const selectedAttributeRef = useRef<string | null>(selectedAttribute);
   const selectedClassRef = useRef<string | null>(selectedClass);
-  const colorModeRef = useRef<'linear' | 'quantile'>(colorMode);
+  const colorModeRef = useRef<AtlasColorMode>(colorMode);
   const colorScaleRef = useRef<AtlasColorScale>(colorScale);
   const lastModeRef = useRef<AtlasMode>(mode);
   const lastTerritoryRef = useRef<AnalysisTerritory>(territory);
@@ -645,7 +646,7 @@ export function Map({
       modeRef.current,
       territoryRef.current,
       currentScale || (map ? getDisplayScale(map) : displayScaleRef.current)
-    )?.thresholds?.[attr] || null;
+    )?.thresholds?.[quantileReferenceField(attr, colorModeRef.current)] || null;
   };
 
   const getPrecomputedStatsForMap = (map: any = mapRef.current): Record<string, DataStats> | null => {
@@ -679,7 +680,8 @@ export function Map({
     const precomputedThresholds = getPrecomputedThresholdsForAttr(attr, map);
     if (precomputedThresholds) return precomputedThresholds;
     const layerId = getQuantileLayerId(map);
-    const thresholds = quantileMap[getQuantileMapKey(layerId, attr)] || quantileMap[attr];
+    const referenceField = quantileReferenceField(attr, colorModeRef.current);
+    const thresholds = quantileMap[getQuantileMapKey(layerId, referenceField)] || quantileMap[referenceField];
     return thresholds && thresholds.length > 0 ? thresholds : VALUE_THRESHOLDS;
   };
 
@@ -690,13 +692,15 @@ export function Map({
     thresholdsOverride?: number[]
   ) => {
     if (isBinaryView()) return undefined;
-    if (thresholdsOverride && currentScale === getDisplayScale(map)) return thresholdsOverride;
-
+    // The export can draw segments while the screen shows the grid. Resolve
+    // territorial thresholds for each layer before considering viewport values.
     const precomputedThresholds = getPrecomputedThresholdsForAttr(attr, map, currentScale);
     if (precomputedThresholds) return precomputedThresholds;
+    if (thresholdsOverride && currentScale === displayScaleRef.current) return thresholdsOverride;
 
     const layerId = getLayerIdForScale(currentScale);
-    const thresholds = quantileMap[getQuantileMapKey(layerId, attr)] || quantileMap[attr];
+    const referenceField = quantileReferenceField(attr, colorModeRef.current);
+    const thresholds = quantileMap[getQuantileMapKey(layerId, referenceField)] || quantileMap[referenceField];
     return thresholds && thresholds.length > 0 ? thresholds : VALUE_THRESHOLDS;
   };
 
@@ -721,6 +725,7 @@ export function Map({
 
   const getFreshQuantileThresholdsForAttr = (attr: string, map: any = mapRef.current) => {
     if (isBinaryView()) return undefined;
+    attr = quantileReferenceField(attr, colorModeRef.current);
     const precomputedThresholds = getPrecomputedThresholdsForAttr(attr, map);
     if (precomputedThresholds) return precomputedThresholds;
     if (!map) return getQuantileThresholdsForAttr(attr);
@@ -1479,7 +1484,7 @@ export function Map({
     if (previousDisplayScale !== nextDisplayScale) {
       clearPinnedFeature(map);
       const attr = activeAttribute();
-      if (colorModeRef.current === 'quantile' && !getPrecomputedThresholdsForAttr(attr, map, nextDisplayScale)) {
+      if (colorModeRef.current !== 'linear' && !getPrecomputedThresholdsForAttr(attr, map, nextDisplayScale)) {
         refreshActiveRampForMap(map);
       } else {
         publishLegendContext(map, attr);
@@ -1908,12 +1913,12 @@ export function Map({
           onStatsUpdate?.(stats);
         }
 
-        const activeThresholds = precomputedScale.thresholds[attr] || VALUE_THRESHOLDS;
-        applyRamp(attr, colorModeRef.current === 'quantile' ? activeThresholds : undefined);
+        const activeThresholds = precomputedScale.thresholds[quantileReferenceField(attr, colorModeRef.current)] || VALUE_THRESHOLDS;
+        applyRamp(attr, colorModeRef.current !== 'linear' ? activeThresholds : undefined);
 
         if (showDistributionRef.current && distributionRequestRef.current) {
           distributionRequestRef.current(
-            computeDistribution(attr, colorModeRef.current === 'quantile' ? activeThresholds : VALUE_THRESHOLDS)
+            computeDistribution(attr, colorModeRef.current !== 'linear' ? activeThresholds : VALUE_THRESHOLDS)
           );
         }
 
@@ -1937,7 +1942,7 @@ export function Map({
       }
 
       setQuantileMap(nextQuantileMap);
-      const activeThresholds = nextQuantileMap[getQuantileMapKey(analyticsLayerId, attr)] || VALUE_THRESHOLDS;
+      const activeThresholds = nextQuantileMap[getQuantileMapKey(analyticsLayerId, quantileReferenceField(attr, colorModeRef.current))] || VALUE_THRESHOLDS;
 
       const stats: Record<string, DataStats> = {};
       for (const [key, values] of Object.entries(rawValuesByAttr)) {
@@ -1946,7 +1951,7 @@ export function Map({
       setAttributeStats(stats);
       onStatsUpdate?.(stats);
 
-      applyRamp(attr, colorModeRef.current === 'quantile' ? activeThresholds : undefined);
+      applyRamp(attr, colorModeRef.current !== 'linear' ? activeThresholds : undefined);
 
       setLoadingStage('distribution');
       setLoadingDetail('Mise à jour des panneaux');
@@ -1954,7 +1959,7 @@ export function Map({
 
       if (showDistributionRef.current && distributionRequestRef.current) {
         distributionRequestRef.current(
-          computeDistribution(attr, colorModeRef.current === 'quantile' ? activeThresholds : VALUE_THRESHOLDS)
+          computeDistribution(attr, colorModeRef.current !== 'linear' ? activeThresholds : VALUE_THRESHOLDS)
         );
       }
 
@@ -2188,7 +2193,7 @@ export function Map({
     const persistCamera = () => {
       syncCameraState(map);
       const attr = activeAttribute();
-      if (colorModeRef.current === 'quantile' && !getPrecomputedThresholdsForAttr(attr, map)) {
+      if (colorModeRef.current !== 'linear' && !getPrecomputedThresholdsForAttr(attr, map)) {
         window.requestAnimationFrame(() => refreshActiveRampForMap(map));
       }
     };
@@ -2504,7 +2509,7 @@ export function Map({
     if (map.getLayer('segments-layer')) {
       const ramp = colorRamp(
         attr,
-        colorModeRef.current === 'quantile'
+        colorModeRef.current !== 'linear'
           ? getQuantileThresholdsForScaleAttr(attr, 'segment', map, thresholdsOverride)
           : undefined,
         SEGMENT_NO_DATA_COLOR
@@ -2514,7 +2519,7 @@ export function Map({
     if (map.getLayer('carreau200-fill')) {
       const ramp = colorRamp(
         attr,
-        colorModeRef.current === 'quantile'
+        colorModeRef.current !== 'linear'
           ? getQuantileThresholdsForScaleAttr(attr, 'carreau200', map, thresholdsOverride)
           : undefined
       );
@@ -2523,7 +2528,7 @@ export function Map({
     if (map.getLayer('zones-fill')) {
       const ramp = colorRamp(
         attr,
-        colorModeRef.current === 'quantile'
+        colorModeRef.current !== 'linear'
           ? getQuantileThresholdsForScaleAttr(attr, 'zoneTrafic', map, thresholdsOverride)
           : undefined
       );
@@ -2535,13 +2540,15 @@ export function Map({
     const binary = isBinaryView();
     const linear = colorModeRef.current === 'linear';
     const precomputed = getPrecomputedThresholdsForAttr(attr, map);
-    const cached = quantileMap[getQuantileMapKey(getQuantileLayerId(map), attr)] || quantileMap[attr];
+    const thresholdField = quantileReferenceField(attr, colorModeRef.current);
+    const cached = quantileMap[getQuantileMapKey(getQuantileLayerId(map), thresholdField)] || quantileMap[thresholdField];
     const fromViewport = Boolean(cached?.length || (thresholdsOverride && thresholdsOverride !== VALUE_THRESHOLDS));
     legendContextChangeRef.current?.({
       mode: modeRef.current,
       territory: territoryRef.current,
       scale: getDisplayScale(map),
       field: attr,
+      thresholdField: linear || binary ? attr : thresholdField,
       thresholds: binary ? [] : linear ? VALUE_THRESHOLDS : getQuantileThresholdsForAttr(attr, thresholdsOverride, map),
       thresholdSource: binary || linear ? 'fixed' : precomputed ? 'territory' : fromViewport ? 'viewport' : 'fixed'
     });
@@ -2567,12 +2574,12 @@ export function Map({
     applyPrecomputedStatsForMap(map);
 
     const attr = activeAttribute();
-    const thresholds = !isBinaryView() && colorModeRef.current === 'quantile' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
+    const thresholds = !isBinaryView() && colorModeRef.current !== 'linear' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
     applyRamp(attr, thresholds);
 
     if (showDistributionRef.current && distributionRequestRef.current) {
       distributionRequestRef.current(
-        computeDistribution(attr, colorModeRef.current === 'quantile' ? thresholds || VALUE_THRESHOLDS : VALUE_THRESHOLDS)
+        computeDistribution(attr, colorModeRef.current !== 'linear' ? thresholds || VALUE_THRESHOLDS : VALUE_THRESHOLDS)
       );
     }
   }
@@ -3156,6 +3163,7 @@ export function Map({
       { text: `Échelle d’analyse : ${analysisScaleLabel}`, maxLines: 1 },
       { text: `Classes considérées : ${consideredDetails.classes}`, maxLines: 1 },
       { text: `Attributs considérés : ${consideredDetails.attributes}`, maxLines: 2 },
+      ...(colorModeRef.current === 'quantile-socle' ? [{ text: 'Couleurs : quantiles de la Méthode Socle ; scores équilibrés.', maxLines: 1 }] : []),
       { text: `Fond de carte : ${getBasemapLabel(basemap)}`, maxLines: 1 }
     ];
     const cartoucheDetailLines = detailRows.flatMap(({ text, maxLines }) => {
@@ -3312,7 +3320,7 @@ export function Map({
       applyRampToMap(
         exportMap,
         activeAttribute(),
-        colorModeRef.current === 'quantile' ? getQuantileThresholdsForAttr(activeAttribute()) : undefined
+        colorModeRef.current !== 'linear' ? getQuantileThresholdsForAttr(activeAttribute()) : undefined
       );
       applyExportScalePaint(exportMap, sourceCamera.zoom, scale);
       reorderMapLayers(exportMap, mode, scale);
@@ -3553,13 +3561,13 @@ export function Map({
     if (!mapLoaded || !mapRef.current) return;
     const map = mapRef.current;
     const attr = activeAttribute();
-    const thresholds = !isBinaryView() && colorModeRef.current === 'quantile' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
+    const thresholds = !isBinaryView() && colorModeRef.current !== 'linear' ? getFreshQuantileThresholdsForAttr(attr, map) : undefined;
     applyRamp(attr, thresholds);
 
     if (!showDistributionRef.current) return;
     const timer = window.setTimeout(() => {
       distributionRequestRef.current?.(
-        computeDistribution(attr, colorModeRef.current === 'quantile' ? thresholds || VALUE_THRESHOLDS : VALUE_THRESHOLDS)
+        computeDistribution(attr, colorModeRef.current !== 'linear' ? thresholds || VALUE_THRESHOLDS : VALUE_THRESHOLDS)
       );
     }, 100);
 

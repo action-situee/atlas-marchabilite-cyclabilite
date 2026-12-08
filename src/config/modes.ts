@@ -27,6 +27,7 @@ export interface AtlasMapLegendContext {
   scale: AtlasScale;
   field: string;
   thresholds: number[];
+  thresholdField: string;
   thresholdSource: 'territory' | 'viewport' | 'fixed';
 }
 
