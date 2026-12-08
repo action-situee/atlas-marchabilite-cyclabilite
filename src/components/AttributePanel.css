@@ -183,6 +183,7 @@
 .analysis-panel .analysis-color-modes { display: inline-flex; overflow: hidden; margin: 4px 0 12px; border: 1px solid var(--analysis-border); border-radius: 6px; }
 .analysis-panel .analysis-color-modes button { min-height: 34px; padding: 5px 12px; border: 0; background: var(--analysis-background); color: #38483d; font-size: 11px; }
 .analysis-panel .analysis-color-modes button[aria-pressed="true"] { background: var(--analysis-accent); color: var(--analysis-accent-contrast); }
+.analysis-panel .analysis-color-modes button:disabled { background: #ecefec; color: #788078; cursor: not-allowed; }
 .analysis-panel .analysis-scale-labels { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; color: #536258; font-size: 10px; }
 .analysis-panel .analysis-color-ramp { display: flex; width: 100%; height: 14px; margin: 4px 0; padding: 0; overflow: hidden; border: 1px solid var(--analysis-border); border-radius: 4px; }
 .analysis-panel .analysis-color-ramp > span { flex: 1 1 0; height: 100%; }

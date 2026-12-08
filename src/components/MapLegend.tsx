@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { getColorScale, type AtlasColorMode, type AtlasColorScale } from '../colors';
+import { getColorScale, SOCLE_QUANTILES_ENABLED, type AtlasColorMode, type AtlasColorScale } from '../colors';
 import { BINARY_VIEW_COLORS } from '../utils/mapViews.mjs';
 import { buildLegendIntervals } from '../utils/analysis.mjs';
 import type { AtlasMapLegendContext, AtlasScale } from '../config/modes';
@@ -68,7 +68,10 @@ export function MapLegend({ label, field, binary, requestedScale, context, color
               <button type="button" aria-pressed={colorMode === 'linear'} onClick={() => onColorModeChange?.('linear')}>Linéaire</button>
               <button type="button" aria-pressed={colorMode === 'quantile'} onClick={() => onColorModeChange?.('quantile')}>Quantile</button>
               {socleQuantilesAvailable && <button type="button" aria-pressed={colorMode === 'quantile-socle'}
-                title="Conserver les scores équilibrés et utiliser les mêmes seuils de couleur que la Méthode Socle, pour ce territoire et cette échelle."
+                disabled={!SOCLE_QUANTILES_ENABLED}
+                title={SOCLE_QUANTILES_ENABLED
+                  ? 'Conserver les scores équilibrés et utiliser les mêmes seuils de couleur que la Méthode Socle, pour ce territoire et cette échelle.'
+                  : 'Quantile socle temporairement indisponible.'}
                 onClick={() => onColorModeChange?.('quantile-socle')}>Quantile socle</button>}
             </div>
             <button type="button" className="analysis-legend-details-toggle" onClick={onToggle}

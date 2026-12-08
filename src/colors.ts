@@ -1,4 +1,5 @@
 export type AtlasColorMode = 'linear' | 'quantile' | 'quantile-socle';
+export const SOCLE_QUANTILES_ENABLED = false;
 export type AtlasColorScale = 'redGreen' | 'blueGold' | 'viridis';
 
 export interface ColorScaleDefinition {

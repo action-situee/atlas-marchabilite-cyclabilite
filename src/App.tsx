@@ -6,6 +6,7 @@ import { AppHeader } from './components/AppHeader';
 import type { DistributionData } from './components/DistributionChart';
 import { applySeoForMode } from './seo';
 import type { AtlasColorMode, AtlasColorScale } from './colors';
+import { SOCLE_QUANTILES_ENABLED } from './colors';
 import { formatAtlasScore } from './utils/scores.mjs';
 import { resolveGlobalScoreView } from './utils/mapViews.mjs';
 import {
@@ -111,7 +112,7 @@ export default function App() {
   const isBinaryView = mapView?.kind === 'binary';
   const socleQuantilesAvailable = mode === 'bikeability' && territory === 'grandGeneve'
     && mapView?.field === 'bike_index' && !selectedClass && !selectedAttribute;
-  const colorMode = requestedColorMode === 'quantile-socle' && !socleQuantilesAvailable
+  const colorMode = requestedColorMode === 'quantile-socle' && (!SOCLE_QUANTILES_ENABLED || !socleQuantilesAvailable)
     ? 'quantile' : requestedColorMode;
   const theme = modeConfig.theme;
   const env = import.meta.env as Record<string, string | undefined>;
