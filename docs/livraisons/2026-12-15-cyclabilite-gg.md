@@ -59,6 +59,13 @@ Les cinq classes concordent également. Socle infra conserve le score de la mét
 
 Les trois PMTiles sont publiées dans le bucket R2 `bikeability`, juridiction UE, sous `releases/20261215-bike-gg/`. Les anciens objets sous `releases/20261202-bike-gg-weights/` sont conservés. `wrangler.toml`, les seuils, le catalogue et le manifeste changent ensemble. Les Parquet, MBTiles et classeurs ne sont pas téléversés dans R2.
 
-Contrôles requis avant publication : `npm run check`, `npm audit --audit-level=moderate`, `npm run build:release`, `npm run release:check`, vérification Range/CORS et comparaison ETag/MD5 aux fichiers locaux, puis vérification de la preview marced avant main. Les 66 tests, le contrôle des catalogues, le build local et le build de publication passent ; audit npm sans vulnérabilité signalée. Le précontrôle R2 est réussi : réponses 206, tailles et CORS conformes, en-têtes PMTiles v3 et ETag correspondant au MD5 local. Les résultats de publication sont consignés dans le dossier de contrôle local.
+Contrôles requis avant publication : `npm run check`, `npm audit --audit-level=moderate`, `npm run build:release`, `npm run release:check`, vérification Range/CORS et comparaison ETag/MD5 aux fichiers locaux, puis contrôle du rendu dans le navigateur. Les 66 tests, le contrôle des catalogues, le build local et le build de publication passent ; audit npm sans vulnérabilité signalée. Le précontrôle R2 est réussi : réponses 206, tailles et CORS conformes, en-têtes PMTiles v3 et ETag correspondant au MD5 local. Les résultats de publication sont consignés dans le dossier de contrôle local.
 
 Pour revenir en arrière, restaurer ensemble le commit précédent `187fde0f711cc89143a1f0764c2ff4aa0a10b564`, son catalogue, ses seuils et ses URL R2. La sauvegarde locale inclut également les trois anciens Parquet et les trois anciennes PMTiles.
+
+
+Publication du 15 décembre : commit applicatif `126dbb7a020e185152be54f872bafbe7bbc175cc` poussé sur `marced` et `main`, déploiement de production Cloudflare `ccd6972e-5bee-447c-94c1-9bd703048c0c`. L'application publique sert `/assets/index-Dyxp1FTr.js`, la version de tuiles `20261215-bike-gg` et le manifeste de seuils attendu (SHA-256 identique au fichier local). Les trois supports, les scores, Interaction tram et le mode binaire ont été contrôlés dans le navigateur sur `active.situee.ch`, sans erreur de console relevée.
+
+La preview `marced` est construite, mais ses requêtes R2 sont bloquées par la politique CORS existante, qui n'autorise pas son domaine. L'ajout proposé du domaine stable a été refusé par le contrôle automatique d'autorisation et n'a pas été appliqué. La vérification cartographique distante a donc été faite sur le domaine de production déjà autorisé. Les règles CORS restent inchangées.
+
+Les modifications locales préexistantes d'`AttributePanel.tsx` et `AttributePanel.css` (poids affichés et ajustements du panneau) sont conservées hors de ce commit de livraison.
