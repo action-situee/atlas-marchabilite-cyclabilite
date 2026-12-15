@@ -19,7 +19,7 @@ import { deliveredColorInput, readPanelScore } from '../utils/scores.mjs';
 import { BINARY_VIEW_COLORS, binaryColorExpression, readMapViewValue } from '../utils/mapViews.mjs';
 import { featureSelectionKey } from '../utils/mapSelection.mjs';
 import { OPENFREEMAP_BRIGHT_STYLE, OPENFREEMAP_ATTRIBUTION, isOpenFreeMap, basemapExportCredits, basemapRoadLayers, basemapRoadReferenceLayers, atlasLayerOrder } from '../utils/basemaps.mjs';
-import { describeAtlasFeature, readFeatureComparisons, quantileReferenceField } from '../utils/analysis.mjs';
+import { describeAtlasFeature, readFeatureComparisons, quantileReferenceField, buildColorStops } from '../utils/analysis.mjs';
 import {
   MODE_CONFIGS,
   getModeConfig,
@@ -582,12 +582,6 @@ export function Map({
       const weight = pos - lower;
       const quantileValue = sorted[lower] * (1 - weight) + sorted[upper] * weight;
       thresholds.push(Number(quantileValue.toFixed(6)));
-    }
-
-    for (let i = 1; i < thresholds.length; i += 1) {
-      if (thresholds[i] <= thresholds[i - 1]) {
-        thresholds[i] = Number((thresholds[i - 1] + 1e-6).toFixed(6));
-      }
     }
 
     return thresholds;
@@ -2489,20 +2483,9 @@ export function Map({
       ];
     };
 
-    if (currentColorMode === 'linear') {
-      const expr: any[] = ['step', input, palette[0]];
-      VALUE_THRESHOLDS.forEach((threshold, index) => {
-        expr.push(threshold, palette[index + 1] || palette[palette.length - 1]);
-      });
-      return withNoData(expr);
-    }
-
-    const expr: any[] = ['step', input, palette[0]];
-    const thresholds = getQuantileThresholdsForAttr(attr, overrideThresholds);
-    thresholds.forEach((threshold, index) => {
-      expr.push(threshold, palette[index + 1] || palette[palette.length - 1]);
-    });
-    return withNoData(expr);
+    const thresholds = currentColorMode === 'linear'
+      ? VALUE_THRESHOLDS : getQuantileThresholdsForAttr(attr, overrideThresholds);
+    return withNoData(['step', input, palette[0], ...buildColorStops(thresholds, palette)]);
   }
 
   function applyRampToMap(map: any, attr: string, thresholdsOverride?: number[]) {

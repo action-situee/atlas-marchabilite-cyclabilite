@@ -31,7 +31,7 @@ Format : CSV UTF-8, séparateur virgule, en-tête conservé. Les cellules conten
 | `description`, `unit`, `source`, `source_year`, `normalization` | Métadonnées documentaires de l'attribut. |
 | `weight`, `class_weight`, `include_in_index` | Informations documentaires du calcul réalisé en amont. Elles ne recalculent pas l'indice dans l'application. |
 
-Le catalogue vélo/GG utilise `as_delivered` et `bike_index_hierarchised`, selon la confirmation de Marc-Edouard du 2 décembre 2026. Tous les attributs `include_in_index_GG=true` du classeur reçu sont activés. Ce drapeau pilote la disponibilité, indépendamment du poids. La livraison du 2 décembre conserve 21 attributs actifs et actualise les pondérations documentées. Pour une nouvelle importation, traduire ce drapeau dans `available` et vérifier l'égalité des listes avant activation. Les trois autres catalogues conservent `legacy_minmax`.
+Le catalogue vélo/GG utilise `as_delivered` et `bike_index_hierarchised`, selon la confirmation de Marc-Edouard du 2 décembre 2026. Tous les attributs `include_in_index_GG=true` du classeur reçu sont activés. Ce drapeau pilote la disponibilité, indépendamment du poids. La livraison du 15 décembre décrit 26 attributs, dont 22 actifs. Interaction tram rejoint Sécurité ; Conflits modes doux reste inclus avec un poids nul. Voir [la note de livraison](../docs/livraisons/2026-12-15-cyclabilite-gg.md). Pour une nouvelle importation, traduire ce drapeau dans `available` et vérifier l'égalité des listes avant activation. Les trois autres catalogues conservent `legacy_minmax`.
 
 Les métadonnées non établies sont laissées vides et restent [À COMPLÉTER]. Ne pas déduire `include_in_index` de `available`. Ajouter des métadonnées n'ajoute pas automatiquement de nouveaux éléments visuels au panneau.
 
@@ -51,7 +51,7 @@ Chaque objet JSON contient `id`, `label`, `field`, `kind` et `description`. Le l
 
 La lecture par défaut est Méthode "Socle". Les trois boutons sont exclusifs et ne sont proposés qu'en cyclabilité/GG. Le choix porte sur des champs déjà calculés dans les fichiers `step3*` ; il ne modifie ni les poids ni la méthode d'agrégation.
 
-La vue Socle infra est limitée aux tronçons. Dans la livraison du 2 décembre 2026, `seuil_atteint` ne vaut que 0 ou 1 pour les 609 755 tronçons, mais contient des fractions dans 13 860 des 41 432 carreaux et 717 des 743 secteurs infracommunaux. L'interface ne transforme pas ces fractions en booléens : Quartier et Secteur sont désactivés temporairement dans cette vue, et la grille hybride aux zooms éloignés n'est pas utilisée. La palette y est fixe : vert pour Socle atteint, rouge pour Socle non atteint et gris ardoise pour Sans donnée. La légende et l'export suivent la lecture sélectionnée. Voir [la note de livraison](../docs/livraisons/2026-12-02-cyclabilite-gg.md).
+La vue Socle infra est limitée aux tronçons. Dans la livraison du 15 décembre 2026, `seuil_atteint` ne vaut que 0 ou 1 pour les 609 693 tronçons, mais contient des fractions dans 13 566 des 41 432 carreaux et 709 des 743 secteurs infracommunaux. L'interface ne transforme pas ces fractions en booléens : Quartier et Secteur sont désactivés temporairement dans cette vue, et la grille hybride aux zooms éloignés n'est pas utilisée. La palette y est fixe : vert pour Socle atteint, rouge pour Socle non atteint et gris ardoise pour Sans donnée. La légende et l'export suivent la lecture sélectionnée. Voir [la note de livraison](../docs/livraisons/2026-12-02-cyclabilite-gg.md).
 
 ## Chargement et contrôles
 

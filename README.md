@@ -127,7 +127,7 @@ git diff --check
 
 Pour inspecter le build avec les sources R2, `npm exec vite -- preview --host 127.0.0.1 --port 4173 --strictPort` lance un serveur de prévisualisation. Ouvrir l'URL retournée dans Codex. Les tuiles locales sont servies par le serveur de développement, mais exclues de `build/` : utiliser `npm run dev` pour contrôler ces données avant téléversement.
 
-Le [contrôle du 7 décembre 2026](docs/PREDEPLOY-2026-12-07.md) décrit les corrections, validations et limites. Le précontrôle R2 bloque actuellement la publication : les trois PMTiles Cyclabilité GG distantes doivent être remplacées par la livraison locale.
+Le [contrôle du 7 décembre 2026](docs/PREDEPLOY-2026-12-07.md) décrit les corrections, validations et limites. Les PMTiles Cyclabilité GG sont publiées sous des préfixes R2 versionnés ; vérifier leur disponibilité avec `npm run release:check` avant chaque publication.
 
 L'application est configurée pour Cloudflare Pages et les grandes tuiles pour R2. Le [guide de déploiement](docs/DEPLOYMENT.md) précise les variables, le cache et les vérifications de publication. Un push Git ne suffit pas à attester la version effectivement servie.
 
@@ -145,4 +145,4 @@ Le build produit les pages `/`, `/marchabilite` et `/cyclabilite`, ainsi que les
 
 `Example/` est un répertoire local de démonstration distinct, exclu de Git ; il ne définit pas le fonctionnement de cette application.
 
-Dernière intégration locale : [cyclabilité GG, livraison du 2 décembre 2026](docs/livraisons/2026-12-02-cyclabilite-gg.md).
+Dernière livraison intégrée : [cyclabilité GG, 15 décembre 2026](docs/livraisons/2026-12-15-cyclabilite-gg.md), 22 attributs inclus et trois supports.

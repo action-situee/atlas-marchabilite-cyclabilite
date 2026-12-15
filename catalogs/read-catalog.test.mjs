@@ -51,7 +51,11 @@ test('catalogs resolve mode/territory availability without sharing mutable defin
   const bike = catalogs.bikeability.grandGeneve;
   assert.equal(bike.indexField, 'bike_index_hierarchised');
   assert.equal(bike.scorePolicy, 'as_delivered');
-  assert.equal(bike.classes.flatMap((group) => group.attributes).filter((attribute) => attribute.available).length, 21);
+  const attributes = bike.classes.flatMap((group) => group.attributes);
+  assert.equal(attributes.filter((attribute) => attribute.available).length, 22);
+  assert.equal(attributes.find((attribute) => attribute.technicalName === 'interaction_tram').available, true);
+  assert.equal(attributes.find((attribute) => attribute.technicalName === 'conflit_md').available, true);
+  assert.equal(attributes.find((attribute) => attribute.technicalName === 'conflit_md').metadata.initial_weight, '0');
 });
 
 test('a catalog edit affects only the selected table and supports an attribute rename', () => {

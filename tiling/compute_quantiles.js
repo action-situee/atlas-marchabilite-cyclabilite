@@ -50,12 +50,6 @@ function quantileThresholds(values) {
     thresholds.push(Number(value.toFixed(6)));
   }
 
-  for (let i = 1; i < thresholds.length; i += 1) {
-    if (thresholds[i] <= thresholds[i - 1]) {
-      thresholds[i] = Number((thresholds[i - 1] + 1e-6).toFixed(6));
-    }
-  }
-
   return thresholds;
 }
 

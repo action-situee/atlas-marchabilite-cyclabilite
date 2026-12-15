@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describeAtlasFeature, readFeatureComparisons, buildLegendIntervals, quantileReferenceField } from './analysis.mjs';
+import { describeAtlasFeature, readFeatureComparisons, buildLegendIntervals, quantileReferenceField, buildColorStops } from './analysis.mjs';
 
 test('feature identity uses supplied names and ids, preserving zero and leading zeros without inventing a locality', () => {
   assert.deepEqual(describeAtlasFeature({ segment_id: '000000' }, 'segment', 9), {
@@ -64,4 +64,11 @@ test('balanced cyclability can share Socle boundaries at every scale while retai
     assert.equal(quantileReferenceField(field, 'quantile-socle'), field);
   }
   assert.equal(quantileReferenceField('bike_index', 'linear'), 'bike_index');
+});
+
+
+test('repeated quantiles become strictly ascending map stops without changing their values or legend colours', () => {
+  assert.deepEqual(buildColorStops([0, 0, 0.5, 1, 1], ['a', 'b', 'c', 'd', 'e', 'f']), [0, 'c', 0.5, 'd', 1, 'f']);
+  assert.deepEqual(buildColorStops(Array(10).fill(1), Array.from({length:11}, (_,i)=>String(i))), [1, '10']);
+  assert.deepEqual(buildColorStops([0.2, 0.6, 1], ['a','b','c','d']), [0.2,'b',0.6,'c',1,'d']);
 });

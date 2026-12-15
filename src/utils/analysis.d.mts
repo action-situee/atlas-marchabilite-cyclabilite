@@ -5,3 +5,5 @@ export interface LegendInterval { color: string; min: number; max: number; upper
 export function buildLegendIntervals(thresholds: number[], palette: string[]): LegendInterval[];
 
 export function quantileReferenceField(field: string, colorMode: import('../colors').AtlasColorMode): string;
+
+export function buildColorStops(thresholds: number[], palette: string[]): Array<number | string>;

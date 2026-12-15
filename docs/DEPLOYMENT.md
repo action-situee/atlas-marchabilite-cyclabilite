@@ -55,17 +55,17 @@ Une source TileJSON configurée est prioritaire sur la source PMTiles correspond
 
 Les PMTiles locales, les Parquet, les MBTiles et les intermédiaires ne sont pas versionnés dans Git. Les CSV et `public/data/attribute_thresholds.json` le sont. Un push du code ne remplace pas les objets R2.
 
-### Livraison R2 préparée le 7 décembre 2026
+### Livraison R2 du 15 décembre 2026
 
-Dans le bucket vélo dont le domaine public est `pub-23cee30d1f03450dbc03f60446ae3cf6.r2.dev`, créer le préfixe `releases/20261202-bike-gg-weights/` et y téléverser seulement les trois fichiers suivants, provenant de `public/tiles/` :
+Dans le bucket vélo dont le domaine public est `pub-23cee30d1f03450dbc03f60446ae3cf6.r2.dev`, créer le préfixe `releases/20261215-bike-gg/` et y téléverser seulement les trois fichiers suivants, provenant de `public/tiles/` :
 
 | Fichier | Taille, octets | Taille, Mo décimaux |
 | --- | ---: | ---: |
-| `bike_agglo_segment.pmtiles` | 201162646 | 201,16 |
-| `bike_agglo_carreau200.pmtiles` | 93914283 | 93,91 |
-| `bike_agglo_infracommunal.pmtiles` | 4002413 | 4,00 |
+| `bike_agglo_segment.pmtiles` | 205356684 | 205,36 |
+| `bike_agglo_carreau200.pmtiles` | 93748384 | 93,75 |
+| `bike_agglo_infracommunal.pmtiles` | 4012659 | 4,01 |
 
-Les trois URL vélo/GG de `wrangler.toml` pointent vers ce préfixe. Conserver les anciens objets à la racine du bucket pour que la version publique précédente et le retour arrière restent utilisables. Le bucket vérifié dans le compte est `bikeability`, juridiction UE ; son domaine public correspond à celui configuré dans le dépôt.
+Les trois URL vélo/GG de `wrangler.toml` pointent vers ce préfixe. Conserver les anciens objets, notamment sous `releases/20261202-bike-gg-weights/`, pour que la version publique précédente et le retour arrière restent utilisables. Le bucket vérifié dans le compte est `bikeability`, juridiction UE ; son domaine public correspond à celui configuré dans le dépôt.
 
 Ne pas téléverser les `step3*`, CSV, classeurs attributaires, MBTiles ou Parquet dans R2 : les trois PMTiles contiennent les données cartographiques préparées. Les catalogues, seuils, contours et images sont livrés avec le build Pages. Les jeux marche et CantonGE sont inchangés.
 
@@ -80,7 +80,7 @@ Le workflow `.github/workflows/cloudflare-pages.yml` exécute TypeScript, catalo
 
 Avant la publication, le job exécute `npm run release:check`. Ce script compare la version de cache, le fonctionnement des requêtes partielles et les tailles des fichiers R2 avec `config/tile-release.json`. Les SHA-256 du manifeste doivent être comparés lors du téléversement ; une requête partielle ne vérifie pas le contenu complet.
 
-Au contrôle du 7 décembre 2026, les trois anciennes URL Cyclabilité GG à la racine du bucket servent encore des tuiles dont les tailles diffèrent de la livraison locale. Le précontrôle des nouvelles URL versionnées doit échouer tant que les nouveaux objets n'y ont pas été téléversés. Voir le [rapport de vérification](PREDEPLOY-2026-12-07.md).
+Les nouvelles URL doivent passer le précontrôle avant tout push de publication. Voir la [note du 15 décembre 2026](livraisons/2026-12-15-cyclabilite-gg.md) pour le périmètre et les vérifications de cette livraison.
 
 Si l'intégration Git Cloudflare est utilisée à la place du workflow, définir `main` comme branche de production et `npm run build:release` comme commande, et exécuter le même précontrôle avant publication. Vérifier dans le compte quel chemin est actif pour éviter les publications concurrentes. L'état du compte et des secrets n'est pas attesté par les fichiers du dépôt.
 

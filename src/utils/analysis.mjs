@@ -56,3 +56,15 @@ export function quantileReferenceField(field, colorMode) {
   return colorMode === 'quantile-socle' && field === 'bike_index'
     ? 'bike_index_hierarchised' : field;
 }
+
+// MapLibre requires strictly ascending stops. For repeated quantiles, retain
+// the final colour at that exact boundary, matching the interval legend.
+export function buildColorStops(thresholds, palette) {
+  const stops = [];
+  thresholds.forEach((threshold, index) => {
+    const color = palette[index + 1] || palette[palette.length - 1];
+    if (stops.length && stops[stops.length - 2] === threshold) stops[stops.length - 1] = color;
+    else stops.push(threshold, color);
+  });
+  return stops;
+}

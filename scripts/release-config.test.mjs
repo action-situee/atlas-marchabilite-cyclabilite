@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { readReleaseEnvironment } from './release-config.mjs';
 const source = await readFile(new URL('../wrangler.toml', import.meta.url), 'utf8');
+const manifest = JSON.parse(await readFile(new URL('../config/tile-release.json', import.meta.url), 'utf8'));
 test('release resolves all twelve sources and its explicit tile cache version from the tracked configuration', () => {
   const env = readReleaseEnvironment(source);
   assert.equal(Object.keys(env).filter((key) => /^VITE_PM_TILES_(WALK|BIKE)_/.test(key)).length, 12);
-  assert.equal(env.VITE_TILES_VERSION, '20261202-bike-gg-weights');
+  assert.equal(env.VITE_TILES_VERSION, manifest.tilesVersion);
+  for (const dataset of manifest.datasets) {
+    assert.ok(new URL(env[dataset.envKey]).pathname.endsWith(`/releases/${manifest.tilesVersion}/${dataset.filename}`));
+  }
 });
 test('release rejects local URLs, credentials and missing sources before building', () => {
   for (const value of ['/tiles/local.pmtiles', 'http://localhost:5174/local.pmtiles', 'https://user:password@example.org/tiles']) {
