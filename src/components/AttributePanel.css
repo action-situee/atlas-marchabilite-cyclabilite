@@ -261,23 +261,13 @@
 .analysis-panel .analysis-legend-details-toggle:hover { background: #f4f7f3; }
 .analysis-panel .analysis-legend-details-toggle .is-open { transform: rotate(180deg); }
 .analysis-panel .analysis-legend-details { padding: 12px; border-bottom: 1px solid #e3e8e3; }
-.analysis-panel .analysis-comparison { padding: 0 12px; border-bottom: 1px solid #e3e8e3; }
-.analysis-panel details summary { min-height: 30px; padding: 6px 0; color: var(--analysis-accent-dark); font-size: 11px; cursor: pointer; }
-.analysis-panel details summary:focus-visible { outline: 2px solid var(--analysis-accent-dark); outline-offset: 2px; }
-.analysis-panel .analysis-comparison > summary { color: #46554b; font-weight: 400; }
-.analysis-panel .analysis-comparison dl { margin: 8px 0 0; }
-.analysis-panel .analysis-comparison dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; }
-.analysis-panel .analysis-comparison dt { color: #46554b; }
-.analysis-panel .analysis-comparison dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
-.analysis-panel .analysis-comparison p { margin: 6px 0; color: #46554b; font-size: 11px; }
 .analysis-panel .analysis-intervals { list-style: none; margin: 8px 0; padding: 0; }
 .analysis-panel .analysis-intervals li { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .analysis-panel .analysis-intervals i { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 2px; }
 
 @media (max-width: 760px) {
   .analysis-panel .analysis-map-legend .analysis-color-modes button,
-  .analysis-panel .analysis-legend-details-toggle,
-  .analysis-panel details summary { min-height: 44px; }
+  .analysis-panel .analysis-legend-details-toggle { min-height: 44px; }
   /* Let the complete analysis content scroll on short screens. */
   .analysis-panel.is-mobile-open .analysis-panel-content { overflow-y: auto; }
   .analysis-panel .analysis-panel-scroll { flex: 0 0 auto; overflow-y: visible; }

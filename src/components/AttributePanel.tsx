@@ -323,23 +323,6 @@ export function AttributePanel({
               })}
             </section>
 
-            {featureIdentity && featureReadings.length > 0 && <details className="analysis-comparison" aria-label="Comparaison des lectures">
-              <summary>Comparer les méthodes</summary>
-              <dl>
-                {featureReadings.map((reading) => <div key={reading.id}>
-                  <dt>{reading.label}</dt>
-                  <dd>{!reading.applicable ? 'Tronçons uniquement' : reading.kind === 'binary'
-                    ? reading.value === 1 ? 'Atteint' : reading.value === 0 ? 'Non atteint' : '—'
-                    : formatAtlasScore(reading.value)}</dd>
-                </div>)}
-              </dl>
-              {modeConfig.mapViews.filter((view) => view.kind === 'score').map((view) =>
-                <p key={view.id}>{view.label} : {view.description}</p>
-              )}
-              <p>Les valeurs sont calculées en amont. Le radar décrit les classes ; sa moyenne n’est pas le score de la Méthode « Socle ».</p>
-              <p>Socle infra se lit sur les tronçons. Il ne garantit pas à lui seul la sécurité réelle d’un trajet.</p>
-            </details>}
-
             <MapLegend label={mapLegendLabel} field={legendField} binary={isBinaryView}
               requestedScale={scale} context={legendContext} colorMode={colorMode} colorScale={colorScale}
               socleQuantilesAvailable={mode === 'bikeability' && territory === 'grandGeneve' && legendField === 'bike_index'}
