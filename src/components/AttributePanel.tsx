@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { BarChart3, Check, ChevronDown, ChevronRight, Pin, PinOff, X } from 'lucide-react';
+import { BarChart3, Check, ChevronDown, ChevronRight, Info, Pin, PinOff, X } from 'lucide-react';
 import type { AtlasColorMode, AtlasColorScale } from '../colors';
 const SpiderChart = lazy(() => import('./SpiderChart').then((module) => ({ default: module.SpiderChart })));
 import { formatAtlasScore } from '../utils/scores.mjs';
@@ -264,15 +264,33 @@ export function AttributePanel({
                         aria-label={`${expanded ? 'Replier' : 'Déplier'} les attributs de ${className}`}
                         aria-expanded={expanded}
                         aria-controls={classContentId}
-                        title={classInfo.description}
                       >
                         <span className="analysis-class-label">
                           <span className="analysis-class-name">{className}</span>
-                          {expanded && <span className="analysis-class-description">{classInfo.description.replace(/ \?/g, '\u00a0?')}</span>}
                         </span>
+                        <span aria-hidden="true" />
                         <span className="analysis-score">{formatPanelValue(classInfo.average)}</span>
                         <ChevronRight className={expanded ? 'is-open' : ''} size={14} aria-hidden="true" />
                       </button>
+                      <details
+                        className="analysis-class-help"
+                        onMouseEnter={(event) => { event.currentTarget.open = true; }}
+                        onMouseLeave={(event) => { event.currentTarget.open = false; }}
+                        onBlur={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.stopPropagation();
+                            event.currentTarget.open = false;
+                          }
+                        }}
+                      >
+                        <summary aria-label={`À propos de ${className}`}>
+                          <Info size={13} aria-hidden="true" />
+                        </summary>
+                        <p>{classInfo.description.replace(/ \?/g, '\u00a0?')}</p>
+                      </details>
                     </div>
 
                     {expanded && (
@@ -281,6 +299,8 @@ export function AttributePanel({
                           const attrKey = `${className}.${attr.technicalName}`;
                           const available = isAtlasAttributeAvailable(attr);
                           const selected = selectedAttribute === attrKey;
+                          const rawWeight = attr.metadata?.weight?.trim();
+                          const weight = rawWeight && Number.isFinite(Number(rawWeight)) ? Number(rawWeight) : null;
                           const unavailableTitle = attr.metadata?.include_in_index === 'false'
                             ? 'Attribut non retenu dans cet indice'
                             : 'Attribut non disponible dans les données actuelles';
@@ -308,6 +328,10 @@ export function AttributePanel({
                               </button>
                               <div className="analysis-attribute-detail">
                                 <span className="analysis-attribute-label">{attr.name}</span>
+                                {weight !== null && <span className="analysis-attribute-weight"
+                                  title="Poids de l’attribut renseigné dans le catalogue. Les scores sont calculés en amont.">
+                                  Poids : {weight.toLocaleString('fr-CH')}
+                                </span>}
                                 <div className="analysis-attribute-bar" aria-hidden="true">
                                   <span style={{ width: `${value * 100}%` }} />
                                 </div>
